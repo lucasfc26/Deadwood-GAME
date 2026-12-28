@@ -2,26 +2,24 @@ import { z } from 'zod';
 import type { PlatformConfig } from '../common/config.js';
 import { AppError } from '../common/errors.js';
 import { createLog } from '../common/logger.js';
-import type { Platform, PlatformIdentity, PlatformPlayer } from './platform.js';
+import { CATALOGUE, STATISTIC } from './catalogue.js';
+import { PlatformHttpError, type Platform, type PlatformIdentity, type PlatformPlayer } from './platform.js';
 
 const log = createLog('platform');
 
 const Identity = z.object({ userId: z.uuid(), username: z.string(), displayName: z.string().nullish(), sessionId: z.uuid() });
 const CreatedMatch = z.object({ id: z.uuid() });
-
-class PlatformHttpError extends Error {
-  constructor(readonly status: number, path: string) {
-    super(`${path} answered ${status}`);
-  }
-}
+const Inventory = z.object({ items: z.array(z.object({ key: z.string() })) });
 
 interface Options {
   timeoutMs: number;
+  /** Somebody is waiting for a screen, and the last known inventory is an acceptable answer. */
+  inventoryTimeoutMs: number;
   attempts: number;
   backoffMs: number;
   maxQueue: number;
 }
-const DEFAULTS: Options = { timeoutMs: 5000, attempts: 4, backoffMs: 1000, maxQueue: 1000 };
+const DEFAULTS: Options = { timeoutMs: 5000, inventoryTimeoutMs: 2500, attempts: 4, backoffMs: 1000, maxQueue: 1000 };
 
 /**
  * Speaks the contract of MaselGames `apps/api/src/integration`. Reports are queued and sent one at a time, in order,
@@ -36,21 +34,25 @@ export class MaselCorpPlatform implements Platform {
   /** Our match id -> the platform's. */
   private readonly matches = new Map<string, string>();
   private lastHeartbeat = 0;
+  private catalogueAccepted = false;
 
   constructor(private readonly config: PlatformConfig, options: Partial<Options> = {}, private readonly http: typeof fetch = fetch) {
     this.options = { ...DEFAULTS, ...options };
   }
 
-  private async post(path: string, body: unknown): Promise<unknown> {
+  private post(path: string, body: unknown, timeoutMs?: number): Promise<unknown> {
+    return this.call('POST', path, body, timeoutMs);
+  }
+  private async call(method: 'GET' | 'POST', path: string, body?: unknown, timeoutMs = this.options.timeoutMs): Promise<unknown> {
     const res = await this.http(`${this.config.apiUrl}/integration${path}`, {
-      method: 'POST',
+      method,
       headers: {
         'content-type': 'application/json',
         'x-masel-client-id': this.config.clientId,
         'x-masel-client-secret': this.config.clientSecret,
       },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(this.options.timeoutMs),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) throw new PlatformHttpError(res.status, path);
     return res.json();
@@ -69,6 +71,14 @@ export class MaselCorpPlatform implements Platform {
       log.error('platform unreachable during login', { err });
       throw new AppError(503, 'auth.platform_unavailable');
     }
+  }
+
+  async inventory(platformId: string): Promise<string[]> {
+    const { items } = Inventory.parse(await this.call('GET', `/inventory/${platformId}`, undefined, this.options.inventoryTimeoutMs));
+    return [...new Set(items.map((item) => item.key))];
+  }
+  async grantItem(platformId: string, itemId: string, reference: string): Promise<void> {
+    await this.post('/inventory/grant', { userId: platformId, key: itemId, reference }, this.options.inventoryTimeoutMs);
   }
 
   private enqueue(name: string, run: () => Promise<void>): void {
@@ -128,7 +138,7 @@ export class MaselCorpPlatform implements Platform {
     this.finish(matchId);
     for (const p of players) {
       const stats: Record<string, number> = {
-        deadwood_matches: p.totals.matches, deadwood_wins: p.totals.wins, deadwood_days_survived: p.totals.daysSurvived,
+        [STATISTIC.matches]: p.totals.matches, [STATISTIC.wins]: p.totals.wins, [STATISTIC.daysSurvived]: p.totals.daysSurvived,
       };
       for (const [key, value] of Object.entries(stats)) {
         this.enqueue(`stat.${key}`, async () => { await this.post('/statistics', { userId: p.platformId, key, value, mode: 'set' }); });
@@ -154,6 +164,12 @@ export class MaselCorpPlatform implements Platform {
   online(count: number): void {
     if (Date.now() - this.lastHeartbeat < 25_000) return;
     this.lastHeartbeat = Date.now();
+    if (!this.catalogueAccepted) {
+      this.enqueue('catalogue', async () => {
+        await this.post('/catalog', CATALOGUE);
+        this.catalogueAccepted = true;
+      });
+    }
     this.enqueue('heartbeat', async () => { await this.post('/heartbeat', { online: count }); });
   }
   close(): void {

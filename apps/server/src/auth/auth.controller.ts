@@ -6,6 +6,7 @@ import { CONFIG, type AppConfig } from '../common/config.js';
 import { sha256 } from '../common/crypto.js';
 import { AppError } from '../common/errors.js';
 import { ZodPipe } from '../common/http.js';
+import { CosmeticsService } from '../cosmetics/cosmetics.service.js';
 import type { UserRecord } from '../persistence/store.js';
 import { AuthGuard, CurrentSession, SESSION_COOKIE, sessionToken } from './auth.guard.js';
 import { AuthService } from './auth.service.js';
@@ -22,6 +23,7 @@ export class AuthController {
     @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(ThrottleService) private readonly throttle: ThrottleService,
     @Inject(AccountsService) private readonly accounts: AccountsService,
+    @Inject(CosmeticsService) private readonly cosmetics: CosmeticsService,
   ) {}
 
   private get cookie(): CookieOptions {
@@ -85,7 +87,8 @@ export class AuthController {
   ): Promise<AuthResponse> {
     await this.throttle.hit('platform', req.ip ?? '', 30, MINUTE);
     const { user, platformSessionId } = await this.auth.platformLogin(body.launchToken);
-    return this.signIn(req, res, user, platformSessionId);
+    await this.cosmetics.refresh(user.id);
+    return this.signIn(req, res, await this.accounts.user(user.id), platformSessionId);
   }
 
   @Post('logout')
@@ -100,6 +103,7 @@ export class AuthController {
   @Get('session')
   @UseGuards(AuthGuard)
   async session(@CurrentSession() session: Session): Promise<AuthResponse> {
+    await this.cosmetics.refresh(session.userId);
     const me = await this.accounts.me(session.userId);
     await this.sessions.extend(session);
     return { user: me, socketToken: await this.sessions.issueSocketToken(session) };

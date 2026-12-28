@@ -16,10 +16,20 @@ export interface PlatformPlayer {
   /** Achievements unlocked by this match. */
   unlocked: string[];
 }
+/** The platform answered, and the answer was a refusal. Any other error means that no answer came. */
+export class PlatformHttpError extends Error {
+  constructor(readonly status: number, path: string) {
+    super(`${path} answered ${status}`);
+  }
+}
 export interface Platform {
   readonly enabled: boolean;
   /** The one awaited call: throws AppError when the token is refused or the platform is unreachable. */
   authenticate(launchToken: string): Promise<PlatformIdentity>;
+  /** Ids of this game's items that the player holds in the store now. Throws when the platform gives no answer. */
+  inventory(platformId: string): Promise<string[]>;
+  /** Puts one copy in the player's store inventory. Repeating a reference delivers nothing new. Throws like inventory(). */
+  grantItem(platformId: string, itemId: string, reference: string): Promise<void>;
   // Everything below returns at once and never throws: delivery is best effort, in the background.
   matchStarted(matchId: string, platformIds: string[], info: { mode: string; players: number }): void;
   matchFinished(matchId: string, players: PlatformPlayer[]): void;
@@ -27,6 +37,7 @@ export interface Platform {
   matchAborted(matchId: string): void;
   playerDisconnected(platformId: string, platformSessionId: string): void;
   playerReconnected(platformId: string, matchId: string): void;
+  /** Also the moment when the catalogue goes out, until the platform accepts it once. */
   online(count: number): void;
   close(): void;
 }

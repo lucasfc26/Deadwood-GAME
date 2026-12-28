@@ -165,6 +165,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
   }
 
   private async newMember(userId: PlayerId): Promise<Member> {
+    await this.cosmetics.refresh(userId);
     const user = await this.accounts.user(userId);
     const connected = this.connections.get(userId) !== undefined;
     return {

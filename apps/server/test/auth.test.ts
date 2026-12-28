@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PlatformConfig } from '../src/common/config.js';
 import { loadConfig } from '../src/common/config.js';
 import { MaselCorpPlatform } from '../src/platform/maselcorp.platform.js';
+import { CosmeticsService } from '../src/cosmetics/cosmetics.service.js';
 import { STORE, type Store } from '../src/persistence/store.js';
 import { fakeEngine } from './fake-engine.js';
 import { http, openSocket, startServer, type TestServer } from './harness.js';
@@ -158,6 +159,72 @@ describe('MaselCorp Games', () => {
     expect(res.headers.get('set-cookie')).toContain('Path=/deadwood/');
     await s.close();
     expect((await http(server.url, 'GET', '/auth/entry')).body).toEqual({ storeUrl: null });
+  });
+
+  it('follows the store inventory: purchases go there, sales and trades come back', async () => {
+    // A stand-in for the store that keeps copies by reference, as the real one does.
+    const copies = new Map<string, string>();
+    const catalogues: { items: { key: string; rarity: string }[] }[] = [];
+    let down = false;
+    let calls = 0;
+    const platform = new MaselCorpPlatform(config, { backoffMs: 1 }, (async (url: string, init: RequestInit) => {
+      const path = new URL(url).pathname.replace('/api/v1/integration', '');
+      if (path === '/auth/validate') return answer(201, identity);
+      calls += 1;
+      if (down) throw new TypeError('network down');
+      const body = init.body ? JSON.parse(init.body as string) as Record<string, string> : {};
+      if (path === '/catalog') catalogues.push(body as never);
+      if (path === '/inventory/grant') copies.set(body['reference'] ?? '', body['key'] ?? '');
+      if (path === `/inventory/${identity.userId}`) return answer(200, { items: [...copies.values()].map((key) => ({ id: crypto.randomUUID(), key })) });
+      return answer(200, {});
+    }) as typeof fetch);
+    const s = await startServer({ engine: fakeEngine(), platform });
+    const store = s.app.get<Store>(STORE);
+    const cosmetics = s.app.get(CosmeticsService);
+    const login = await http<AuthResponse>(s.url, 'POST', '/auth/platform', { body: { launchToken: 'good-token' } });
+    const { cookie, body: { user } } = login;
+    const refreshed = async () => {
+      await cosmetics.refresh(user.id, true);
+      return (await http<ProfileResponse>(s.url, 'GET', '/profile', { cookie })).body.me;
+    };
+    await grant(store, user.id, 1000);
+
+    // Bought in the game: the store gets one copy, however often the server refreshes.
+    expect((await http<Me>(s.url, 'POST', '/shop/buy', { cookie, body: { cosmeticId: 'hat_white' } })).body).toMatchObject({ dollars: 750, owned: ['hat_white'] });
+    await refreshed();
+    expect([...copies.values()]).toEqual(['hat_white']);
+    expect((await http<Me>(s.url, 'PUT', '/profile/appearance', { cookie, body: { ...user.appearance, hat: 'hat_white', horse: 'horse_bay' } })).status).toBe(403);
+    expect((await http<Me>(s.url, 'PUT', '/profile/appearance', { cookie, body: { ...user.appearance, hat: 'hat_white' } })).body.appearance.hat).toBe('hat_white');
+
+    // Traded away there for something else: it leaves the game, and the head, too.
+    copies.clear();
+    copies.set('trade', 'horse_bay');
+    copies.set('retired', 'hat_that_no_longer_exists');
+    const after = await refreshed();
+    expect(after).toMatchObject({ owned: ['horse_bay'], dollars: 750 });
+    expect(after.appearance.hat).toBe('hat_cattleman');
+    expect((await http<Me>(s.url, 'PUT', '/profile/appearance', { cookie, body: { ...after.appearance, horse: 'horse_bay' } })).status).toBe(200);
+
+    // Store out of reach: the purchase holds, nothing is lost, and the delivery happens later, once.
+    down = true;
+    expect((await http<Me>(s.url, 'POST', '/shop/buy', { cookie, body: { cosmeticId: 'hat_bonnet' } })).body.owned.sort()).toEqual(['hat_bonnet', 'horse_bay']);
+    expect((await refreshed()).owned.sort()).toEqual(['hat_bonnet', 'horse_bay']);
+    // Several purchases waiting cost one timeout, not one each: this runs while somebody waits to sign in.
+    await grant(store, user.id, 1000);
+    expect((await http<Me>(s.url, 'POST', '/shop/buy', { cookie, body: { cosmeticId: 'hat_white' } })).status).toBeLessThan(300);
+    calls = 0;
+    expect((await refreshed()).owned.sort()).toEqual(['hat_bonnet', 'hat_white', 'horse_bay']);
+    expect(calls).toBe(1);
+    down = false;
+    await refreshed();
+    expect((await refreshed()).owned.sort()).toEqual(['hat_bonnet', 'hat_white', 'horse_bay']);
+    expect([...copies.values()].filter((key) => key === 'hat_bonnet')).toHaveLength(1);
+
+    platform.online(1);
+    await expect.poll(() => catalogues.length).toBe(1);
+    expect(catalogues[0]?.items).toContainEqual({ key: 'hat_golden', name: expect.any(String), description: 'Chapéu', rarity: 'LEGENDARY' });
+    expect(catalogues[0]?.items.some((item) => item.key === 'hat_none')).toBe(false);
+    await s.close();
   });
 
   it('is off by default', async () => {

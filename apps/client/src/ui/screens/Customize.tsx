@@ -6,6 +6,7 @@ import { toMsg } from '../../net';
 import { useRoom, useSession, useUi } from '../../state';
 import { Button, Confirm, Icon, Stage, useBusy } from '../kit';
 import { sfx, useServices } from '../services';
+import { useFreshMe } from '../useFreshMe';
 import { EXTRAS, unpaid, WEARABLE, wear, wornId, type EquipSlot } from '../wardrobe';
 import { EffectLayer, VictoryLayer } from './Flourish';
 import { HorseTag, ItemCard } from './ItemCard';
@@ -38,6 +39,7 @@ function Swatches({ label, colors, value, onChange }: { label: string; colors: r
 }
 
 export function CustomizeScreen() {
+  useFreshMe();
   const { rest, game } = useServices();
   const me = useSession((s) => s.me);
   const setMe = useSession((s) => s.setMe);

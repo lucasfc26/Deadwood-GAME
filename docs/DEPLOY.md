@@ -13,12 +13,14 @@ O jogo fica em um caminho do endereço da loja, como CONSPIRAÇÃO, RANGERS e TH
 
 ## 1. Cadastro na loja
 
+A loja precisa estar na versão que tem `/integration/catalog` e `/integration/inventory`: publique-a antes do jogo.
+
 Siga "Cadastro na loja" em [PLATFORM_INTEGRATION.md](PLATFORM_INTEGRATION.md). O `clientId` e o `clientSecret` aparecem uma vez.
 
 ## 2. Subir
 
 ```bash
-git clone <endereço do repositório> /apps/Deadwood
+git clone https://github.com/lucasfc26/Deadwood-GAME.git /apps/Deadwood
 cd /apps/Deadwood
 cp .env.example .env && chmod 600 .env
 ```
@@ -47,11 +49,10 @@ O contêiner `migrate` aplica as migrações e termina antes de o servidor inici
 
 ## 3. Nginx do servidor
 
-Cole os blocos de `infrastructure/nginx/masel.conf` no site da loja que já está no ar, dentro do `server` com HTTPS, ao lado de
-`/conspiration/`. Não substitua o arquivo: as linhas do Certbot ficam nele.
+Nada a fazer: com a porta 8095 no cadastro da loja, `/deadwood/` responde em até 10 s. Isso exige o include único descrito em
+`docs/games.md` da loja. Sem ele, use os blocos de `infrastructure/nginx/masel.conf`.
 
 ```bash
-sudo nginx -t && sudo systemctl reload nginx
 curl -s https://games.maselcorp.com.br/deadwood/api/health/ready
 ```
 
@@ -135,6 +136,8 @@ servidor na frente (certificado de teste):
 - no modelo da loja (`docker-compose.masel.yml`, bloco de `masel.conf` em um Nginx na frente, com HTTP) e com a API real da
   MaselCorp Games em um banco descartável: cadastro do jogo, lançamento, entrada com a conta, partida até o fim com queda e volta,
   estatísticas e conquista registradas na loja, duas contas na mesma partida, visitante e token falso recusados;
+- itens entre o jogo e a loja real: compra, venda no mercado, item do comprador aparecendo no jogo, compras simultâneas, loja
+  travada com entregas pendentes e entrega única na volta; rota automática por `jogos.conf`;
 - `/api/admin` com 404, origens estranhas com 403, cookie `HttpOnly; Secure`, cache e gzip dos arquivos estáticos.
 
 Ainda não exercitado:

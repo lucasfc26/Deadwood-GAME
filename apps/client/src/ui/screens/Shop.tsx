@@ -6,6 +6,7 @@ import { toMsg } from '../../net';
 import { useSession, useUi } from '../../state';
 import { Button, Confirm, Icon, Segmented, Stage, Toggle, useBusy } from '../kit';
 import { sfx, useServices } from '../services';
+import { useFreshMe } from '../useFreshMe';
 import { buyState, isEquip, SHOP_SLOTS, wear, wornId } from '../wardrobe';
 import { EffectLayer, VictoryLayer } from './Flourish';
 import { HorseTag, ItemCard } from './ItemCard';
@@ -14,6 +15,7 @@ import { Page, Wallet } from './Page';
 const POSE: Record<string, AnimId> = { talk: 'talk', vote: 'vote', suspicious: 'suspicious', celebrate: 'celebrate', gold_rain: 'celebrate' };
 
 export function ShopScreen() {
+  useFreshMe();
   const { rest, game } = useServices();
   const me = useSession((s) => s.me);
   const setMe = useSession((s) => s.setMe);

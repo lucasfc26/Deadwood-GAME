@@ -7,6 +7,10 @@ export class NoPlatform implements Platform {
   async authenticate(): Promise<PlatformIdentity> {
     throw new AppError(503, 'auth.platform_disabled');
   }
+  async inventory(): Promise<string[]> {
+    return [];
+  }
+  async grantItem(): Promise<void> {}
   matchStarted(): void {}
   matchFinished(): void {}
   matchAborted(): void {}

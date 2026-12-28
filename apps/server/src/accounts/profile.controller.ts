@@ -18,7 +18,8 @@ export class ProfileController {
   ) {}
 
   @Get('profile')
-  profile(@CurrentSession() session: Session): Promise<ProfileResponse> {
+  async profile(@CurrentSession() session: Session): Promise<ProfileResponse> {
+    await this.cosmetics.refresh(session.userId);
     return this.accounts.profile(session.userId);
   }
 

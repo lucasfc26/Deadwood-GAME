@@ -134,6 +134,10 @@ export interface AuditRow {
   data: unknown;
 }
 
+export interface Delivery {
+  deliveryId: string;
+  cosmeticId: string;
+}
 export type PurchaseResult = 'ok' | 'already_owned' | 'not_enough_dollars';
 
 /** All durable state. Implemented by PostgreSQL (Prisma) and by memory for development and tests. */
@@ -149,8 +153,15 @@ export interface Store {
   setDisplayName(id: string, displayName: string): Promise<void>;
   touch(id: string): Promise<void>;
   saveAppearance(id: string, appearance: Appearance): Promise<void>;
-  /** Atomic: charges and delivers, or does neither. */
-  buy(userId: string, item: CosmeticDef): Promise<PurchaseResult>;
+  /**
+   * Atomic: charges and delivers, or does neither. With a delivery id, the item stays marked until the platform has it too.
+   */
+  buy(userId: string, item: CosmeticDef, deliveryId?: string): Promise<PurchaseResult>;
+  /** Purchases that the platform has not confirmed yet. */
+  deliveries(userId: string): Promise<Delivery[]>;
+  delivered(userId: string, deliveryId: string): Promise<void>;
+  /** Makes the account own exactly these items, plus the purchases still waiting for delivery. */
+  setOwned(userId: string, cosmeticIds: string[]): Promise<void>;
 
   roleStats(userId: string): Promise<RoleStats[]>;
   achievements(userId: string): Promise<AchievementProgress[]>;

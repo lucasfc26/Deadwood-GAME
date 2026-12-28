@@ -34,22 +34,32 @@ Em **Administração > Novo jogo**:
 | Capa vertical | `build/deadwood-capa.png` |
 | Cenário | `build/deadwood-cenario.png` |
 | Jogo para Windows | vazio: joga-se no navegador |
-| Endereço para jogar | `https://games.maselcorp.com.br/deadwood/` (com a barra no fim) |
+| Porta do jogo no servidor | `8095` |
+| Endereço para jogar | vazio: a loja monta `https://games.maselcorp.com.br/deadwood/` |
 | Versão | `0.1.0` |
 | Cor da luz | `#d98a32` |
 | Multiplayer, Permite reconexão | ligados |
 
 Guarde o `clientId` e o `clientSecret`, coloque o jogo no ar ([DEPLOY.md](DEPLOY.md)) e só então mude a situação para **Publicado**.
 
-A loja recusa conquistas que não conhece e deixa o limite do jogo em 1 pessoa; não há tela para mudar isso. Rode uma vez, na
-pasta da loja, depois de criar o jogo:
+Conquistas, estatísticas, itens à venda e tamanho das partidas chegam à loja sozinhos: o servidor envia
+`apps/server/src/platform/catalogue.ts`, montado a partir de `packages/game-data`, até 30 s depois de ligar. Conquista ou item
+novo aparece lá no próximo deploy. `infrastructure/masel/catalog.sql` e `tools/store-catalog.mjs` faziam isso à mão e não são
+mais necessários.
 
-```bash
-docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' \
-  < /apps/Deadwood/infrastructure/masel/catalog.sql
-```
+## Itens
 
-O arquivo sai de `tools/store-catalog.mjs`; gere-o de novo se mudar as conquistas.
+Para contas da loja, quem diz o que o jogador tem é o inventário da loja. Lá ele vende, troca e dá itens de presente.
+
+- Uma compra com dólares de Deadwood grava o item aqui com um `deliveryId` e entrega um exemplar em `/inventory/grant`. Com a loja
+  fora do ar, o jogador já usa o item e a entrega é repetida depois, com o mesmo identificador: nunca sai em dobro.
+- O servidor relê `/inventory/:userId` ao entrar, ao abrir perfil, loja ou personagem e ao entrar em uma sala, no máximo a cada
+  5 s. Item vendido sai do jogo e do corpo do personagem; item comprado no mercado aparece.
+- Durante uma partida a roupa não muda.
+- Sem resposta da loja em 2,5 s, vale a última cópia. As entregas pendentes não somam esperas: a primeira sem resposta encerra a
+  tentativa.
+- Visitantes e contas próprias continuam só com o inventário local.
+- Os itens grátis não vão para a loja: todos já os têm.
 
 ## Entrada
 
@@ -75,13 +85,12 @@ servidor não registram a query string. Falhas: `auth.invalid_launch_token`, `au
 - Tudo em uma fila em segundo plano: em ordem, 5 s de limite, até 4 tentativas com espera crescente. Erros 4xx não são repetidos.
   A fila guarda no máximo 1000 itens e se perde se o processo reiniciar.
 - As estatísticas vão com `mode: "set"` e o total acumulado, então repetir um envio não duplica nada.
-- As conquistas usam as chaves de `ACHIEVEMENTS` em `packages/game-data/src/progression.ts`. Enquanto não existirem na loja, a
-  resposta é 404, registrada no log e ignorada.
+- As conquistas usam as chaves de `ACHIEVEMENTS` em `packages/game-data/src/progression.ts`.
 - Contas de visitante e contas próprias do DEADWOOD nunca são enviadas.
 
 ## Ainda sem contrato na plataforma
 
-Amigos, convites e compartilhamento de cosméticos não têm rota em `/integration`. Convites funcionam pelo código da sala.
+Amigos e convites não têm rota em `/integration`. Convites funcionam pelo código da sala.
 
 ## Testes
 

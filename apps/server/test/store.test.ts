@@ -121,6 +121,23 @@ describe.each([['memory', true], ['postgres', databaseUrl !== undefined]] as con
     expect(after?.dollars).toBeGreaterThanOrEqual(0);
   });
 
+  it.runIf(enabled)('mirrors the store inventory without losing purchases that wait for delivery', async () => {
+    const user = await create();
+    await store.saveMatch(finished([user]), (state) => ({ ...state, dollars: 500 }));
+    const deliveryId = randomUUID();
+    expect(await store.buy(user.id, COSMETICS_BY_ID.get('hat_white') as CosmeticDef, deliveryId)).toBe('ok');
+    const owned = async () => (await store.userById(user.id))?.owned.sort();
+    expect(await store.deliveries(user.id)).toEqual([{ deliveryId, cosmeticId: 'hat_white' }]);
+    await store.setOwned(user.id, ['hat_bonnet']);
+    expect(await owned()).toEqual(['hat_bonnet', 'hat_white']);
+    await store.delivered(user.id, deliveryId);
+    expect(await store.deliveries(user.id)).toEqual([]);
+    await store.setOwned(user.id, ['hat_white', 'coat_duster']);
+    expect(await owned()).toEqual(['coat_duster', 'hat_white']);
+    await store.setOwned(user.id, []);
+    expect(await owned()).toEqual([]);
+  });
+
   it.runIf(enabled)('finishes a daily challenge once and pays for it once', async () => {
     const user = await create();
     for (let i = 0; i < 5; i++) await store.saveMatch(finished([user, user].slice(0, 1)), evolve);

@@ -54,8 +54,11 @@ model PlayerInventory {
   profile    PlayerProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
   cosmeticId String        @db.VarChar(40)
   cosmetic   Cosmetic      @relation(fields: [cosmeticId], references: [id])
+  /// Zero when the item came from the store (market, trade or gift).
   pricePaid  Int
   acquiredAt DateTime      @default(now())
+  /// Set on a purchase until the store confirms its copy. For store accounts every other row only mirrors the store.
+  deliveryId String?       @unique @db.Uuid
 
   @@id([userId, cosmeticId])
   @@index([cosmeticId])

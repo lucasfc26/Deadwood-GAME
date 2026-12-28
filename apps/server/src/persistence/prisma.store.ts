@@ -2,7 +2,7 @@ import type { CosmeticDef } from '@deadwood/game-data';
 import type { Appearance, RoleId } from '@deadwood/shared';
 import { Prisma, PrismaClient } from '@prisma/client';
 import {
-  countByType, type AchievementProgress, type AuditRow, type ChallengeProgress, type Evolve, type FinishedMatch,
+  countByType, type AchievementProgress, type AuditRow, type ChallengeProgress, type Delivery, type Evolve, type FinishedMatch,
   type HistoryEntry, type MatchDetail, type MatchSummary, type NewUser, type PurchaseResult, type RoleStats, type Store, type UserRecord,
 } from './store.js';
 
@@ -114,7 +114,7 @@ export class PrismaStore implements Store {
     await this.db.playerProfile.update({ where: { userId: id }, data: { appearance: json(appearance) } });
   }
 
-  async buy(userId: string, { id, price }: CosmeticDef): Promise<PurchaseResult> {
+  async buy(userId: string, { id, price }: CosmeticDef, deliveryId?: string): Promise<PurchaseResult> {
     try {
       // One statement, so the charge and the delivery cannot be separated and the row is locked for microseconds:
       // simultaneous purchases queue on the profile row and each one sees the dollars left by the previous.
@@ -125,7 +125,8 @@ export class PrismaStore implements Store {
             AND NOT EXISTS (SELECT 1 FROM "PlayerInventory" WHERE "userId" = ${userId}::uuid AND "cosmeticId" = ${id})
           RETURNING "userId"
         )
-        INSERT INTO "PlayerInventory" ("userId", "cosmeticId", "pricePaid") SELECT "userId", ${id}, ${price} FROM paid`;
+        INSERT INTO "PlayerInventory" ("userId", "cosmeticId", "pricePaid", "deliveryId")
+        SELECT "userId", ${id}, ${price}, ${deliveryId ?? null}::uuid FROM paid`;
       if (delivered === 1) return 'ok';
     } catch (err) {
       // The same item bought twice at once: the primary key refused the second one and undid its charge.
@@ -134,6 +135,19 @@ export class PrismaStore implements Store {
     }
     const owned = await this.db.playerInventory.findUnique({ where: { userId_cosmeticId: { userId, cosmeticId: id } } });
     return owned ? 'already_owned' : 'not_enough_dollars';
+  }
+  async deliveries(userId: string): Promise<Delivery[]> {
+    const rows = await this.db.playerInventory.findMany({ where: { userId, deliveryId: { not: null } }, select: { cosmeticId: true, deliveryId: true } });
+    return rows.flatMap(({ cosmeticId, deliveryId }) => (deliveryId ? [{ cosmeticId, deliveryId }] : []));
+  }
+  async delivered(userId: string, deliveryId: string): Promise<void> {
+    await this.db.playerInventory.updateMany({ where: { userId, deliveryId }, data: { deliveryId: null } });
+  }
+  async setOwned(userId: string, cosmeticIds: string[]): Promise<void> {
+    await this.db.$transaction([
+      this.db.playerInventory.deleteMany({ where: { userId, deliveryId: null, cosmeticId: { notIn: cosmeticIds } } }),
+      this.db.playerInventory.createMany({ data: cosmeticIds.map((cosmeticId) => ({ userId, cosmeticId, pricePaid: 0 })), skipDuplicates: true }),
+    ]);
   }
 
   async roleStats(userId: string): Promise<RoleStats[]> {

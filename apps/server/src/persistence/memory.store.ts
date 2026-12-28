@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { CosmeticDef } from '@deadwood/game-data';
 import type { Appearance } from '@deadwood/shared';
 import {
-  countByType, type AchievementProgress, type AuditRow, type ChallengeProgress, type Evolve, type FinishedMatch,
+  countByType, type AchievementProgress, type AuditRow, type ChallengeProgress, type Delivery, type Evolve, type FinishedMatch,
   type HistoryEntry, type MatchDetail, type MatchSummary, type NewUser, type PurchaseResult, type RoleStats, type Store, type UserRecord,
 } from './store.js';
 
@@ -10,6 +10,7 @@ interface Account {
   user: UserRecord;
   achievements: AchievementProgress[];
   challenges: ChallengeProgress[];
+  deliveries: Delivery[];
 }
 /** Audits and replays are bulky; a development process does not need more history than this. */
 const MAX_MATCHES = 200;
@@ -32,7 +33,7 @@ export class MemoryStore implements Store {
     if (this.taken(input.username)) return null;
     if (input.platformId !== null && this.find((u) => u.platformId === input.platformId)) return null;
     const user: UserRecord = { ...structuredClone(input), id: randomUUID(), xp: 0, dollars: 0, owned: [] };
-    this.accounts.set(user.id, { user, achievements: [], challenges: [] });
+    this.accounts.set(user.id, { user, achievements: [], challenges: [], deliveries: [] });
     return structuredClone(user);
   }
   async userById(id: string): Promise<UserRecord | null> {
@@ -60,14 +61,27 @@ export class MemoryStore implements Store {
     const account = this.accounts.get(id);
     if (account) account.user.appearance = structuredClone(appearance);
   }
-  async buy(userId: string, item: CosmeticDef): Promise<PurchaseResult> {
-    const user = this.accounts.get(userId)?.user;
-    if (!user) throw new Error('buy: unknown user');
+  async buy(userId: string, item: CosmeticDef, deliveryId?: string): Promise<PurchaseResult> {
+    const account = this.accounts.get(userId);
+    if (!account) throw new Error('buy: unknown user');
+    const { user } = account;
     if (user.owned.includes(item.id)) return 'already_owned';
     if (user.dollars < item.price) return 'not_enough_dollars';
     user.dollars -= item.price;
     user.owned.push(item.id);
+    if (deliveryId) account.deliveries.push({ deliveryId, cosmeticId: item.id });
     return 'ok';
+  }
+  async deliveries(userId: string): Promise<Delivery[]> {
+    return structuredClone(this.accounts.get(userId)?.deliveries ?? []);
+  }
+  async delivered(userId: string, deliveryId: string): Promise<void> {
+    const account = this.accounts.get(userId);
+    if (account) account.deliveries = account.deliveries.filter((d) => d.deliveryId !== deliveryId);
+  }
+  async setOwned(userId: string, cosmeticIds: string[]): Promise<void> {
+    const account = this.accounts.get(userId);
+    if (account) account.user.owned = [...new Set([...cosmeticIds, ...account.deliveries.map((d) => d.cosmeticId)])];
   }
 
   async roleStats(userId: string): Promise<RoleStats[]> {
