@@ -1,0 +1,268 @@
+import type {
+  AnimId, Appearance, EvidenceView, FactionId, Facing, Level, MatchSettings, Msg, Phase, PlaceKind, PlayerId, RoleId,
+  TownEventId, Weather, WorldPos,
+} from '@deadwood/shared';
+import type { ChatChannel } from './client-messages.js';
+import type { RoomState } from './rooms.js';
+
+export type Ack<T = undefined> = { ok: true; data?: T } | { ok: false; error: Msg };
+
+/** Public identity of a participant. Contains nothing secret. */
+export interface PublicPlayer {
+  id: PlayerId;
+  name: string;
+  appearance: Appearance;
+  /** Seat colour used by the UI, assigned per match. */
+  color: string;
+  alive: boolean;
+  connected: boolean;
+  /** Only once publicly revealed. */
+  role: RoleId | null;
+}
+
+/**
+ * Sent once at match start and again on reconnection. `townSeed` lets the client regenerate the town; it is a
+ * *different* string from the match's secret RNG seed, which never leaves the server before the end.
+ */
+export interface GameStart {
+  matchId: string;
+  townSeed: string;
+  settings: MatchSettings;
+  players: PublicPlayer[];
+  you: PlayerId;
+  phase: PhaseInfo;
+  self: SelfState;
+  evidence: EvidenceView[];
+  chat: ChatMessage[];
+  trial: TrialState | null;
+}
+
+export interface PhaseInfo {
+  phase: Phase;
+  round: number;
+  /** Server epoch ms. */
+  startedAt: number;
+  endsAt: number;
+  serverNow: number;
+  weather: Weather;
+  /** Publicly announced events in progress. */
+  events: { id: TownEventId; endsAt: number }[];
+  /** Building ids without lights (blackout). */
+  darkBuildings: string[];
+}
+
+export interface AbilityState {
+  abilityId: string;
+  /** Server epoch ms; 0 = ready. */
+  readyAt: number;
+  usesLeftPhase: number | null;
+  usesLeftMatch: number | null;
+  /** i18n reason when unusable right now, or null. */
+  blocked: Msg | null;
+}
+export interface ObjectiveState {
+  id: string;
+  text: Msg;
+  progress: number;
+  goal: number;
+  done: boolean;
+  /** 'role' objectives decide victory; 'errand' ones are public chores that give alibis and dollars. */
+  kind: 'role' | 'errand';
+}
+export type StatusId = 'detained' | 'poisoned' | 'protected' | 'blessed' | 'hidden' | 'busy';
+
+/** Private: only ever sent to its owner. */
+export interface SelfState {
+  role: RoleId;
+  faction: FactionId;
+  alive: boolean;
+  /** Gang members when the rules allow it. */
+  allies: { id: PlayerId; role: RoleId }[];
+  objectives: ObjectiveState[];
+  abilities: AbilityState[];
+  /** Only statuses the player is allowed to know about (a poisoned player feels sick only after a while). */
+  statuses: { id: StatusId; until: number }[];
+  inventory: { id: string; itemKey: string; count: number }[];
+}
+
+export interface ActorView {
+  /**
+   * Player id when `seen` is 'clear'. For silhouettes this is an opaque per-viewer id that changes every night, so
+   * it cannot be correlated with a player.
+   */
+  id: string;
+  x: number;
+  y: number;
+  level: Level;
+  facing: Facing;
+  anim: AnimId;
+  seen: 'clear' | 'silhouette' | 'ghost';
+  /** Visible hand-held object, e.g. 'sack', 'letter', 'body'. */
+  carrying?: string;
+}
+export interface BodyView {
+  id: string;
+  /** null while unidentified (too far or too dark). */
+  playerId: PlayerId | null;
+  x: number;
+  y: number;
+  level: Level;
+}
+export interface FootprintView {
+  id: number;
+  x: number;
+  y: number;
+  level: Level;
+  facing: Facing;
+  /** 0..1, 1 = fresh. */
+  fresh: number;
+  /** Boot-sole pattern index 0-5; several players share each pattern. */
+  sole: number;
+}
+
+/** `player:state`, 20 Hz, built for one viewer. It never mentions anything the viewer cannot perceive. */
+export interface Snapshot {
+  tick: number;
+  /** Server epoch ms. */
+  t: number;
+  /** Last MoveInput.seq applied. */
+  ack: number;
+  you: WorldPos & { facing: Facing; anim: AnimId; frozen: boolean; busyUntil: number };
+  actors: ActorView[];
+  bodies: BodyView[];
+  /** Ids of open doors within sight; doors within sight and absent here are closed. */
+  openDoors: string[];
+  /** Included at ~2 Hz only. */
+  footprints?: FootprintView[];
+  /** Current effective sight in tiles, so the client draws matching darkness. */
+  sight: number;
+}
+
+export type NotificationTone = 'info' | 'good' | 'bad' | 'mystery' | 'event';
+export interface Notification {
+  id: string;
+  tone: NotificationTone;
+  text: Msg;
+  /** Shown as a private role result rather than a toast. */
+  private: boolean;
+  icon?: string;
+}
+
+/** A sound or visual the viewer perceives in the world (already filtered by distance and walls). */
+export interface WorldCue {
+  kind: 'gunshot' | 'scream' | 'door_open' | 'door_close' | 'bell' | 'glass' | 'train' | 'struggle' | 'piano' | 'emote' | 'smoke' | 'coins' | 'thunder';
+  x: number;
+  y: number;
+  level: Level;
+  /** 0..1 */
+  loudness: number;
+  /** Behind walls: play it low-passed. */
+  muffled: boolean;
+  actorId?: string;
+  ref?: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  channel: ChatChannel;
+  /** null = anonymous (postman letters, voices in the dark). */
+  fromId: PlayerId | null;
+  fromName: string | null;
+  text: string;
+  at: number;
+}
+
+export interface TrialState {
+  stage: 'gathering' | 'discussion' | 'defense' | 'voting' | 'last_words' | 'verdict';
+  stageEndsAt: number;
+  accusations: { by: PlayerId; target: PlayerId }[];
+  /** Up to 3, in speaking order. */
+  candidates: PlayerId[];
+  /** Who has the floor. */
+  speaker: PlayerId | null;
+  /** voterId -> target (null = abstain). Only filled with open voting; otherwise empty until the verdict. */
+  votes: Record<PlayerId, PlayerId | null>;
+  votesCast: number;
+  votesNeeded: number;
+  /** The viewer's own vote; undefined = has not voted. */
+  myVote?: PlayerId | null;
+  accusationsLeft: number;
+  verdict: { condemned: PlayerId | null; reason: 'majority' | 'tie' | 'abstain' | 'no_accusation'; tally: Record<string, number>; role: RoleId | null } | null;
+}
+
+/** The morning paper: a procedurally written, deliberately partial account of the night. */
+export interface DawnReport {
+  round: number;
+  paperName: string;
+  headline: Msg;
+  /** Tone drives the illustration. */
+  articles: { text: Msg; tone: NotificationTone; illustration: string }[];
+  deaths: { playerId: PlayerId; role: RoleId | null; placeName: string }[];
+}
+
+/** Everything is revealed at the end, including the replay used by the "A Verdade" screen. */
+export interface GameResult {
+  matchId: string;
+  winners: { factions: FactionId[]; players: PlayerId[]; reason: Msg };
+  players: {
+    id: PlayerId;
+    name: string;
+    role: RoleId;
+    faction: FactionId;
+    survived: boolean;
+    won: boolean;
+    objectives: ObjectiveState[];
+    rewards: { dollars: number; xp: number; breakdown: { text: Msg; dollars: number; xp: number }[] };
+  }[];
+  timeline: TimelineEntry[];
+  replay: ReplayTrack;
+  /** The secret seed, published for auditing. */
+  secretSeed: string;
+}
+export interface TimelineEntry {
+  round: number;
+  phase: Phase;
+  clock: string;
+  /** Ms since match start; lines up with ReplayTrack. */
+  t: number;
+  text: Msg;
+  actors: PlayerId[];
+  x: number;
+  y: number;
+  importance: 1 | 2 | 3;
+}
+export interface ReplayTrack {
+  /** Sampling period in ms. */
+  stepMs: number;
+  phases: { phase: Phase; round: number; from: number; to: number }[];
+  /** Flat [x, y, level, alive] quadruples per sample, x and y in tenths of a tile. */
+  tracks: Record<PlayerId, number[]>;
+}
+
+/** Server -> client event map. */
+export interface ServerEvents {
+  'room:state': RoomState | null;
+  'room:closed': { reason: Msg };
+  'game:start': GameStart;
+  'game:phase': PhaseInfo;
+  'game:players': PublicPlayer[];
+  'game:self': SelfState;
+  'player:state': Snapshot;
+  'game:notification': Notification;
+  'game:cue': WorldCue;
+  'evidence:found': EvidenceView;
+  /** The recipient no longer holds this piece. A robbed player is told only when they notice the theft. */
+  'evidence:lost': { id: string };
+  'trial:state': TrialState | null;
+  'game:dawn': DawnReport;
+  'game:result': GameResult;
+  'chat:message': ChatMessage;
+  'server:error': { error: Msg };
+}
+export type ServerEvent = keyof ServerEvents;
+
+export interface PlaceSummary {
+  id: string;
+  kind: PlaceKind;
+  name: string;
+}

@@ -1,0 +1,823 @@
+import type { World } from '@deadwood/game-core';
+import type { GameStart, PhaseInfo, PublicPlayer, SelfState, Snapshot, TrialState, WorldCue } from '@deadwood/protocol';
+import {
+  facingFromVector, FLOORS, SIM, STOREY, TERRAINS, vectorFromFacing, worldToScreen, type Facing, type Level, type WorldPos,
+} from '@deadwood/shared';
+import type { AudioDirector, GameViewHooks, SfxId } from '../../contracts';
+import { QUALITY, type Stage } from '../gfx/stage';
+import { Sprite } from '../gfx/sprite';
+import type { LightMesh } from '../gfx/lightmap';
+import { ServerClock } from '../sim/interpolation';
+import { Predictor, type Steering } from '../sim/predictor';
+import { Geometry, type SightField } from '../sim/sight-field';
+import { Actors, sortByDepth, type Actor } from './actors';
+import { emitAura } from './auras';
+import { Ambience } from './ambience';
+import { Autopilot } from './autopilot';
+import { CameraRig, type CameraFocus } from './camera';
+import type { Controls } from './controls';
+import { CueEffects } from './cues';
+import { Interaction, type Targeting } from './interaction';
+import { Labels } from './labels';
+import { Lamps, type LightScene } from './lights';
+import { Particles } from './particles';
+import type { Wardrobe } from './skins';
+import type { Town, ViewerPlace } from './town';
+
+export interface SessionOptions {
+  shadows: boolean;
+  reducedMotion: boolean;
+}
+
+/** Everything of the town that outlives a reconnection. */
+export interface LoadedTown {
+  world: World;
+  town: Town;
+  field: SightField;
+}
+
+const TRIAL_PHASES: ReadonlySet<PhaseInfo['phase']> = new Set(['DISCUSSION', 'VOTING', 'RESOLUTION']);
+/** Radius of the player's shape against which cutaways open, in projected pixels. */
+const CUT_OUTDOORS = { rx: 150, ry: 138, alpha: 0.13 };
+const CUT_INDOORS = { rx: 470, ry: 330, alpha: 0.08 };
+
+/** One player's view of one match: reads snapshots and input, writes sprites and lights. No game rules here. */
+export class Session {
+  readonly predictor: Predictor;
+  readonly clock = new ServerClock();
+  readonly actors: Actors;
+  private readonly fx: Particles;
+  private readonly lamps: Lamps;
+  private readonly labels: Labels;
+  private readonly ambience: Ambience;
+  private readonly camera: CameraRig;
+  private readonly interaction: Interaction;
+  private readonly autopilot: Autopilot;
+  private readonly cues: CueEffects;
+
+  private readonly openDoors = new Set<string>();
+  private readonly doorAt = new Map<string, { x: number; y: number }>();
+  private readonly doorOpen = (id: string): boolean => this.isGhost || this.openDoors.has(id);
+  private dark: ReadonlySet<string> = new Set();
+  private phase: PhaseInfo | null = null;
+  private self: SelfState | null = null;
+  private trial: TrialState | null = null;
+  private readonly rules: GameStart['settings']['rules'];
+  private phaseClock = 0;
+
+  private readonly pos: WorldPos = { x: 0, y: 0, level: 0 };
+  private place: ViewerPlace = { buildingId: null, level: 0 };
+  private areaId: string | null | undefined = undefined;
+  private serverFacing: Facing = 0;
+  private serverAnim: Snapshot['you']['anim'] = 'idle';
+  private busyUntil = 0;
+  private busyFrom = 0;
+  private stoppedFor = 0;
+  private sight: number = SIM.DAY_SIGHT;
+  private wantedSight: number = SIM.DAY_SIGHT;
+  private started = false;
+
+  private readonly vision = new Geometry();
+  private readonly visionMesh: LightMesh;
+  private readonly lanternMesh: LightMesh;
+  private readonly peopleMesh: LightMesh;
+  private readonly roomMesh: LightMesh;
+  private readonly people = new Geometry();
+  private visionX = NaN;
+  private visionY = NaN;
+  private visionLevel: Level = 0;
+  private visionReach = 0;
+  private visionDirty = true;
+  private indoors = 0;
+  private cut = 0;
+  private readonly marker: Sprite;
+  private readonly waypoint: Sprite;
+  private readonly range: Sprite;
+  private readonly plot: Sprite[] = [];
+  private time = 0;
+  private now = 0;
+  private hoverIn = 0;
+  private minimapIn = 0;
+  private readonly merged: Sprite[] = [];
+  private trainUntil = 0;
+  /** CPU time of the last updates, in ms. */
+  readonly cpu = new Float32Array(240);
+  private cpuAt = 0;
+
+  constructor(
+    private readonly stage: Stage, private readonly loaded: LoadedTown, wardrobe: Wardrobe, private readonly audio: AudioDirector,
+    private readonly hooks: GameViewHooks, private readonly controls: Controls, private readonly options: SessionOptions, start: GameStart,
+  ) {
+    const { world, field } = loaded;
+    const map = world.map;
+    for (const d of map.doors) this.doorAt.set(d.id, { x: d.x + (d.side === 'N' ? 0.5 : 0), y: d.y + (d.side === 'N' ? 0 : 0.5) });
+    this.rules = start.settings.rules;
+    this.fx = new Particles(stage.fx, QUALITY[stage.quality].particles);
+    this.predictor = new Predictor(
+      (pos, dir, speed, dt) => world.move(pos, dir, speed, dt, this.doorOpen),
+      { ...(map.spawns[0] ?? map.trial.center), level: 0 },
+      (run) => (this.isHeld ? 0 : run && this.canRun ? SIM.RUN_SPEED : SIM.WALK_SPEED),
+    );
+    this.actors = new Actors(start.you, this.fx, wardrobe);
+    this.lamps = new Lamps(map, world, field, stage.lights, this.fx.region('dot'));
+    this.lightScene = {
+      time: 0, dtMs: 16, view: this.stage.view, mood: this.stage.mood, place: this.place, dark: this.dark, ambient: this.ambient, cut: this.stage.cutout,
+      shell: this.loaded.town.shellAlpha, x: 0, y: 0, viewer: () => this.lantern(),
+    };
+    this.labels = new Labels(stage.game);
+    this.ambience = new Ambience(map, world, this.fx);
+    this.camera = new CameraRig(stage.view, map.width, map.height);
+    this.interaction = new Interaction(world, this.doorOpen, (t) => hooks.onHover(t));
+    this.autopilot = new Autopilot(world, (id) => this.use(id), (id) => this.openDoors.has(id));
+    this.cues = new CueEffects(this.fx, stage.mood, this.camera, this.labels, audio);
+    this.marker = new Sprite(this.fx.region('marker'));
+    this.waypoint = new Sprite(this.fx.region('marker'));
+    this.range = new Sprite(this.fx.region('dash'));
+    this.range.tint = 0xffd77a;
+    for (let i = 0; i < 4; i++) {
+      const s = new Sprite(this.fx.region('core'));
+      s.tint = 0xffd77a;
+      this.plot.push(s);
+    }
+    this.visionMesh = stage.lights.createMesh();
+    this.lanternMesh = stage.lights.createMesh();
+    this.peopleMesh = stage.lights.createMesh();
+    this.roomMesh = stage.lights.createMesh();
+    stage.labels.view = this.labels.view;
+    stage.state.mapWidth = map.width;
+    stage.state.mapHeight = map.height;
+    stage.mood.cut();
+    this.resized();
+    this.setPlayers(start.players);
+    this.setSelf(start.self);
+    this.setPhase(start.phase);
+    this.setTrial(start.trial);
+  }
+
+  // ---------------------------------------------------------------- inputs from the server
+
+  private get isGhost(): boolean {
+    return this.self !== null && !this.self.alive;
+  }
+  /** The server overlooks movement right after an action starts; later it cancels the action. */
+  private get isHeld(): boolean {
+    const now = this.serverNow();
+    return this.busyUntil > now && now - this.busyFrom < 250;
+  }
+  private get canRun(): boolean {
+    if (this.isGhost) return true;
+    if (this.serverAnim === 'carry' || this.self?.statuses.some((s) => s.id === 'detained')) return false;
+    // Moving would have cancelled an interaction, so being busy while walking means an ability is being cast.
+    return this.busyUntil <= this.serverNow();
+  }
+  serverNow(): number {
+    return this.started ? this.clock.now(performance.now()) : performance.now() + this.phaseClock;
+  }
+
+  setPhase(p: PhaseInfo): void {
+    this.phaseClock = p.serverNow - performance.now();
+    const before = this.phase;
+    this.phase = p;
+    this.dark = new Set(p.darkBuildings);
+    if (before?.phase !== p.phase) this.autopilot.cancel();
+    const trial = TRIAL_PHASES.has(p.phase);
+    if (!before || trial !== TRIAL_PHASES.has(before.phase)) {
+      const { seats, stand } = this.loaded.world.map.trial;
+      this.loaded.town.stageAt(trial ? [...seats, stand] : null);
+    }
+    if (p.events.some((e) => e.id === 'train_arrival')) this.trainUntil = Math.max(this.trainUntil, performance.now() + 12_000);
+  }
+  setPlayers(players: readonly PublicPlayer[]): void {
+    this.actors.setPlayers(players);
+  }
+  setSelf(self: SelfState): void {
+    this.self = self;
+    this.actors.setAllies(self.allies.map((a) => a.id));
+    this.actors.local.seen = self.alive ? 'clear' : 'ghost';
+    this.visionDirty = true;
+  }
+  setTrial(t: TrialState | null): void {
+    this.trial = t;
+  }
+  setTargeting(t: Targeting | null): void {
+    this.interaction.targeting = t;
+    this.hoverIn = 0;
+    this.stage.game.canvas.style.cursor = t ? 'crosshair' : 'default';
+  }
+  say(id: string, text: string): void {
+    if (this.actors.find(id)) this.labels.say(id, text);
+  }
+  cue(c: WorldCue): void {
+    if (c.kind === 'train') this.trainUntil = performance.now() + 14_000;
+    const actor = c.actorId ? this.actors.find(c.actorId) : null;
+    this.cues.play(c, actor, this.pos, this.stage.view);
+  }
+
+  applySnapshot(s: Snapshot): void {
+    const now = performance.now();
+    this.clock.observe(s.t, now);
+    this.syncDoors(s.openDoors);
+    const you = s.you;
+    if (!this.started) {
+      this.started = true;
+      this.predictor.reset(you, s.ack);
+      this.camera.jump();
+      this.serverFacing = you.facing;
+      this.actors.local.facing = you.facing;
+      this.sight = s.sight;
+    }
+    if (!this.predictor.reconcile(s)) return;
+    this.serverFacing = you.facing;
+    this.serverAnim = you.anim;
+    if (you.busyUntil !== this.busyUntil) {
+      this.busyFrom = this.serverNow();
+      this.busyUntil = you.busyUntil;
+    }
+    this.wantedSight = s.sight;
+    this.actors.applySnapshot(s);
+  }
+
+  private syncDoors(open: readonly string[]): void {
+    for (const id of open) if (!this.openDoors.has(id)) this.turnDoor(id, true);
+    if (this.openDoors.size === open.length) return;
+    for (const id of this.openDoors) if (!open.includes(id)) this.turnDoor(id, false);
+  }
+  private turnDoor(id: string, open: boolean): void {
+    if (open) this.openDoors.add(id);
+    else this.openDoors.delete(id);
+    this.loaded.town.setDoor(id, open);
+    const at = this.doorAt.get(id);
+    if (this.loaded.field.setDoor(id, open)) {
+      this.visionDirty = true;
+      if (at) this.lamps.doorMoved(id, open, at.x, at.y);
+    }
+  }
+
+  // ---------------------------------------------------------------- player intentions
+
+  private readonly steer = (out: Steering): void => {
+    // Once the match is over the server simulates nothing more.
+    if ((this.isGhost && !this.rules.ghosts) || this.phase?.phase === 'FINISHED') return;
+    if (this.controls.steer(out)) {
+      this.autopilot.cancel();
+      return;
+    }
+    if (this.predictor.isFrozen) this.autopilot.cancel();
+    else this.autopilot.steer(this.predictor.position, out);
+  };
+
+  private use(id: string): void {
+    const item = this.loaded.world.map.interactables.find((i) => i.id === id);
+    // Holding a movement key would cancel a slow action right after it started.
+    if (item && item.durationMs > 0) this.controls.muteHeld();
+    this.hooks.interact({ targetId: id });
+  }
+
+  interactKey(): void {
+    const c = this.interaction.current;
+    if (this.interaction.targeting || !c || c.kind !== 'interactable') return;
+    if (c.inRange) {
+      this.autopilot.cancel();
+      this.use(c.id);
+    } else this.walkTo(c.id);
+  }
+
+  private walkTo(id: string): void {
+    const item = this.loaded.world.map.interactables.find((i) => i.id === id);
+    if (item) this.autopilot.goUse(this.predictor.position, item);
+  }
+
+  click(x: number, y: number, button: number): void {
+    const t = this.interaction.targeting;
+    this.hoverIn = 0;
+    this.pick();
+    const c = this.interaction.current;
+    if (t) {
+      if (button !== 0) return;
+      if (t.target === 'place') {
+        const place = this.interaction.hoverPlace;
+        if (place) this.hooks.useAbility({ abilityId: t.abilityId, target: { placeId: place.id } });
+      } else if (c && c.inRange) {
+        this.hooks.useAbility({ abilityId: t.abilityId, target: c.kind === 'body' ? { bodyId: c.id } : { playerId: c.id } });
+      }
+      return;
+    }
+    if (button === 0 && c?.kind === 'interactable' && this.controls.pointerX >= 0) {
+      const p = this.stage.view.worldToCss(c.x, c.y, this.pos.level * STOREY);
+      if (Math.hypot(p.x - x, p.y - y) < 90) {
+        if (c.inRange) this.use(c.id);
+        else this.walkTo(c.id);
+        return;
+      }
+    }
+    if (this.predictor.isFrozen || (this.isGhost && !this.rules.ghosts)) return;
+    const w = this.stage.view.cssToWorld(x, y, this.pos.level * STOREY);
+    const map = this.loaded.world.map;
+    if (w.x < 0 || w.y < 0 || w.x >= map.width || w.y >= map.height) return;
+    this.autopilot.go(this.predictor.position, { x: w.x, y: w.y, level: this.pos.level }, button === 2 || Math.hypot(w.x - this.pos.x, w.y - this.pos.y) > 6);
+  }
+  wheel(deltaY: number): void {
+    this.camera.onWheel(deltaY);
+  }
+  releaseInput(): void {
+    this.autopilot.cancel();
+  }
+  setBaseZoom(zoom: number): void {
+    this.camera.baseZoom = zoom;
+    this.camera.reducedMotion = this.options.reducedMotion;
+  }
+
+  // ---------------------------------------------------------------- frame
+
+  resized(): void {
+    const v = this.stage.view;
+    this.labels.resize(v.width, v.height, v.dpr);
+    this.fx.setCapacity(QUALITY[this.stage.quality].particles);
+  }
+
+  frame(rawDt: number): void {
+    const begin = performance.now();
+    this.now = begin;
+    // The simulation needs the real elapsed time; animations must not jump after a pause.
+    const dt = Math.min(rawDt, 100);
+    this.frameMs = dt;
+    this.time += dt / 1000;
+    const { stage, predictor } = this;
+    const { view, mood } = stage;
+    const { town, world } = this.loaded;
+    const local = this.actors.local;
+
+    if (this.started) predictor.advance(rawDt, this.steer, this.hooks.sendMove);
+    const lastX = this.pos.x;
+    const lastY = this.pos.y;
+    predictor.render(this.pos);
+    if (predictor.snapped) {
+      if (Math.hypot(this.pos.x - lastX, this.pos.y - lastY) > 3) this.camera.jump();
+      this.visionDirty = true;
+    }
+    this.moveLocal(dt, lastX, lastY);
+    this.updatePlace(!this.placed);
+
+    mood.update(dt, this.phase, this.serverNow());
+    this.sight += (this.wantedSight - this.sight) * (1 - Math.exp(-dt / 500));
+
+    const feet = worldToScreen(this.pos.x, this.pos.y, this.pos.level * STOREY);
+    const speed = predictor.moving ? local.speed : 0;
+    const dir = vectorFromFacing(local.facing);
+    this.camera.update(dt, feet.sx, feet.sy, (dir.dx - dir.dy) * 64 * speed, (dir.dx + dir.dy) * 32 * speed, this.trialFocus(), this.time);
+
+    const inside = this.place.buildingId !== null;
+    this.indoors += ((inside ? 1 : 0) - this.indoors) * (1 - Math.exp(-dt / 170));
+    const density = QUALITY[stage.quality].density * (this.options.reducedMotion ? 0.5 : 1);
+    this.ambience.update(dt, this.time, view, mood, this.place, density, begin < this.trainUntil);
+    this.fx.update(dt, this.time);
+    this.actors.update(dt, begin, this.clock, mood.grade, this.options.shadows && !inside, this.time, this.isVeiled, this.onStep, this.ambience.standing);
+
+    emitAura(this.fx, local, dt / 1000);
+    for (const a of this.actors.visible()) emitAura(this.fx, a, dt / 1000);
+
+    const target = inside ? CUT_INDOORS : CUT_OUTDOORS;
+    const c = stage.cutout;
+    c.x = feet.sx;
+    c.y = feet.sy - 48;
+    const covered = town.update(
+      view, dt, this.time, mood.grade.night, mood.wind, this.dark, this.pos.x + this.pos.y, c.x, c.y,
+      Math.max(c.rx, 1), Math.max(c.ry, 1), feet.sx, feet.sy,
+    );
+    this.cut += ((covered || inside ? 1 : 0) - this.cut) * (1 - Math.exp(-dt / 130));
+    c.rx += (target.rx * this.cut - c.rx) * (1 - Math.exp(-dt / 90));
+    c.ry += (target.ry * this.cut - c.ry) * (1 - Math.exp(-dt / 90));
+    // A closed cutout still needs a sliver of radius, or nothing would ever be tested against it.
+    c.alpha = 1 + (target.alpha - 1) * Math.min(1, this.cut * 1.25);
+
+    this.hoverIn -= dt;
+    if (this.hoverIn <= 0) {
+      this.hoverIn = 60;
+      this.pick();
+    }
+    this.labels.update(dt, view, this.actors.visible(), local, this.trial !== null || this.isGhost);
+    this.compose();
+    this.drawPen();
+    this.report(dt);
+    this.fillState();
+    this.cpu[this.cpuAt++ % this.cpu.length] = performance.now() - begin;
+  }
+  private placed = false;
+
+  private moveLocal(dt: number, lastX: number, lastY: number): void {
+    const a = this.actors.local;
+    const p = this.predictor;
+    const moved = Math.hypot(this.pos.x - lastX, this.pos.y - lastY);
+    const speed = dt > 0 && moved < 1 ? (moved / dt) * 1000 : 0;
+    a.speed += (speed - a.speed) * Math.min(1, dt / 60);
+    a.stride += moved < 1 ? moved : 0;
+    a.x = this.pos.x;
+    a.y = this.pos.y;
+    a.level = this.pos.level;
+    const walking = p.moving && a.speed > 0.35;
+    if (p.moving) {
+      const s = this.lastSteer;
+      a.facing = facingFromVector(s.dx, s.dy);
+      this.stoppedFor = 0;
+    } else {
+      this.stoppedFor += dt;
+      // Snapshots are a round trip old: right after stopping they may still describe the previous turn.
+      if (this.stoppedFor > 450) a.facing = this.serverFacing;
+    }
+    const server = this.serverAnim;
+    const carrying = server === 'carry';
+    a.carrying = carrying ? 'body' : undefined;
+    const still = server === 'walk' || server === 'run' ? 'idle' : server;
+    a.play(walking ? (carrying ? 'carry' : p.running && this.canRun ? 'run' : 'walk') : still, dt);
+  }
+  private get lastSteer(): Steering {
+    return this.predictor.steering;
+  }
+
+  private updatePlace(instant: boolean): void {
+    const { world, town } = this.loaded;
+    const id = world.isIndoors(this.pos) ? world.buildingAt(this.pos) : null;
+    if (id !== this.place.buildingId || this.pos.level !== this.place.level || instant) {
+      this.place = { buildingId: id, level: this.pos.level };
+      town.setPlace(this.place, instant);
+      this.visionDirty = true;
+      this.placed = true;
+    }
+    const area = world.areaAt(this.pos);
+    if ((area?.id ?? null) !== this.areaId) {
+      this.areaId = area?.id ?? null;
+      this.hooks.onPlaceChanged(area ? { id: area.id, kind: area.kind, name: area.name } : null);
+    }
+  }
+
+  private readonly isVeiled = (a: Actor): boolean => {
+    if (a.level !== this.pos.level) return true;
+    const at: WorldPos = a;
+    const { world } = this.loaded;
+    if (!world.isIndoors(at)) return false;
+    return world.buildingAt(at) !== this.place.buildingId;
+  };
+
+  private readonly onStep = (a: Actor): void => {
+    const { world } = this.loaded;
+    const map = world.map;
+    const tile = Math.floor(a.y) * map.width + Math.floor(a.x);
+    const floor = FLOORS[map.floors[a.level][tile] ?? 0] ?? 'none';
+    const ground = TERRAINS[map.terrain[tile] ?? 0] ?? 'sand';
+    let id: SfxId = 'step_sand';
+    let dust = false;
+    if (floor !== 'none') id = floor === 'stone' || floor === 'tile' ? 'step_stone' : floor === 'carpet' ? 'step_grass' : floor === 'dirt_floor' ? 'step_sand' : 'step_wood';
+    else if (ground === 'grass') id = 'step_grass';
+    else if (ground === 'boardwalk') id = 'step_wood';
+    else if (ground === 'rock' || ground === 'gravel' || ground === 'rail') id = 'step_stone';
+    else dust = true;
+    const running = a.anim === 'run';
+    const muffled = !a.local && world.wallsBetween(this.pos, a, this.doorOpen) > 0;
+    this.audio.play(id, { at: { x: a.x, y: a.y, level: a.level }, gain: (running ? 0.62 : 0.34) * (a.local ? 0.8 : 1), muffled });
+    if (!dust || a.veiled) return;
+    const wet = this.stage.mood.rain > 0.5;
+    const n = running ? 3 : 1;
+    for (let i = 0; i < n; i++) {
+      this.fx.spawn(wet
+        ? { frame: 'splash', layer: 'world', depth: -999, x: a.sx + (Math.random() - 0.5) * 12, y: a.sy, life: 0.4, size: 16, grow: 2, alpha: 0.4, tint: 0xb9cbe0 }
+        : {
+          frame: 'puff1', layer: 'world', depth: a.x + a.y - 0.05, x: a.sx + (Math.random() - 0.5) * 14, y: a.sy - 3, vx: (Math.random() - 0.5) * 26, vy: -8 - Math.random() * 12,
+          drag: 1.6, life: 0.55 + Math.random() * 0.35, size: running ? 20 : 13, grow: 2.1, alpha: running ? 0.42 : 0.26, tint: 0xe2b987, squash: 0.75,
+        });
+    }
+  };
+
+  private trialFocus(): CameraFocus | null {
+    if (!this.phase || !TRIAL_PHASES.has(this.phase.phase)) return null;
+    const { center, seats } = this.loaded.world.map.trial;
+    const p = worldToScreen(center.x, center.y);
+    let radius = 2;
+    for (const s of seats) radius = Math.max(radius, Math.hypot(s.x - center.x, s.y - center.y));
+    const v = this.stage.view;
+    const zoom = Math.min((v.width / v.dpr) * 0.5 / (radius * 181), (v.height / v.dpr) * 0.56 / (radius * 90 + 110));
+    return { x: p.sx, y: p.sy - 40, zoom: Math.max(0.6, Math.min(1.9, zoom)) };
+  }
+
+  private pick(): void {
+    this.interaction.update(
+      this.pos, vectorFromFacing(this.actors.local.facing), this.actors, this.stage.view,
+      { x: this.controls.pointerX, y: this.controls.pointerY, at: this.controls.pointerAt }, performance.now(),
+      this.predictor.isFrozen || this.isGhost || this.busyUntil > this.serverNow(),
+    );
+    this.interaction.mark(this.pos, this.actors);
+  }
+
+  private readonly lifted: Sprite[] = [];
+
+  /** Fills the batches in drawing order. */
+  private compose(): void {
+    const { stage, actors, ambience, fx } = this;
+    const { town } = this.loaded;
+    stage.ground.items = town.ground;
+    stage.ground.count = town.ground.length;
+
+    const decals = stage.decals.items;
+    decals.length = 0;
+    for (const s of ambience.shadows) decals.push(s);
+    const t = this.interaction.targeting;
+    if (t && t.range !== null && t.range < 14) {
+      const a = actors.local;
+      this.range.x = a.sx;
+      this.range.y = a.sy;
+      this.range.scaleX = this.range.scaleY = (t.range * 90.5) / 124;
+      this.range.alpha = 0.55 + 0.2 * Math.sin(this.time * 4);
+      decals.push(this.range);
+    }
+    if (this.interaction.layMarker(this.marker, this.time)) decals.push(this.marker);
+    const to = this.autopilot.destination;
+    if (to && to.level === this.pos.level) {
+      const p = worldToScreen(to.x, to.y, to.level * STOREY);
+      this.waypoint.x = p.sx;
+      this.waypoint.y = p.sy;
+      this.waypoint.scaleX = this.waypoint.scaleY = 0.34 + 0.05 * Math.sin(this.time * 6);
+      this.waypoint.tint = 0xfff0cc;
+      this.waypoint.alpha = 0.7;
+      decals.push(this.waypoint);
+    }
+    for (const s of actors.floor) decals.push(s);
+    let moving = actors.standing;
+    const floor = town.floorDepth;
+    if (floor !== null) {
+      // Upstairs the floor itself is painted among the objects, so its shadows and marks have to join them.
+      moving = this.lifted;
+      moving.length = 0;
+      for (const s of decals) {
+        s.depth = floor;
+        moving.push(s);
+      }
+      for (const s of actors.standing) moving.push(s);
+      sortByDepth(moving);
+      decals.length = 0;
+    }
+    stage.decals.count = decals.length;
+
+    // Merge two sorted lists.
+    const out = this.merged;
+    const fixed = town.objects;
+    let n = 0;
+    let i = 0;
+    let j = 0;
+    while (i < fixed.length || j < moving.length) {
+      const a = fixed[i];
+      const b = moving[j];
+      if (a && (!b || a.depth <= b.depth)) {
+        out[n++] = a;
+        i++;
+      } else if (b) {
+        out[n++] = b;
+        j++;
+      }
+    }
+    stage.objects.items = out;
+    stage.objects.count = n;
+
+    const above = stage.above.items;
+    above.length = 0;
+    for (const s of town.overhead) above.push(s);
+    for (const s of ambience.sky) above.push(s);
+    for (const s of fx.air) above.push(s);
+    stage.above.count = above.length;
+
+    const glow = stage.glow.items;
+    glow.length = 0;
+    for (const s of this.lamps.halos) glow.push(s);
+    for (const f of ambience.glowing) glow.push(f.sprite);
+    for (const s of fx.glow) glow.push(s);
+    if (t && t.range !== null && t.range < 14) glow.push(this.range);
+    const plot = this.interaction.hoverPlace;
+    if (plot) {
+      const { x, y, w, h } = plot.rect;
+      [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].forEach(([cx, cy], k) => {
+        const s = this.plot[k]!;
+        const p = worldToScreen(cx!, cy!);
+        s.x = p.sx;
+        s.y = p.sy;
+        s.scaleX = 1.6;
+        s.scaleY = 0.9;
+        s.alpha = 0.9;
+        glow.push(s);
+      });
+    }
+    stage.glow.count = glow.length;
+    stage.labels.items = this.labels.items;
+    stage.labels.count = this.labels.items.length;
+  }
+
+  /** Vector overlays: plot outline while choosing a place and the progress arc of the current action. */
+  private drawPen(): void {
+    const pen = this.stage.pen;
+    const v = this.stage.view;
+    pen.clear();
+    const plot = this.interaction.hoverPlace;
+    if (plot) {
+      const { x, y, w, h } = plot.rect;
+      pen.lineStyle(3 * v.dpr, 0xffd77a, 0.85);
+      pen.beginPath();
+      [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].forEach(([cx, cy], i) => {
+        const p = worldToScreen(cx!, cy!);
+        const px = v.toDeviceX(p.sx);
+        const py = v.toDeviceY(p.sy);
+        if (i === 0) pen.moveTo(px, py);
+        else pen.lineTo(px, py);
+      });
+      pen.closePath();
+      pen.strokePath();
+    }
+    const now = this.serverNow();
+    const total = this.busyUntil - this.busyFrom;
+    if (now < this.busyUntil && total > 80) {
+      const a = this.actors.local;
+      const k = Math.min(1, (now - this.busyFrom) / total);
+      const x = v.toDeviceX(a.sx);
+      const y = v.toDeviceY(a.sy - a.heightPx) - 20 * v.dpr;
+      const r = 13 * v.dpr;
+      pen.fillStyle(0x1e1410, 0.72);
+      pen.fillCircle(x, y, r + 3 * v.dpr);
+      pen.lineStyle(4.5 * v.dpr, 0x5b4030, 0.9);
+      pen.strokeCircle(x, y, r);
+      pen.lineStyle(4.5 * v.dpr, 0xffcf6b, 1);
+      pen.beginPath();
+      pen.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2, false, 0.05);
+      pen.strokePath();
+    }
+  }
+
+  private report(dt: number): void {
+    this.minimapIn -= dt;
+    if (this.minimapIn > 0) return;
+    this.minimapIn = 100;
+    const a = this.actors.local;
+    this.audio.setListener(this.pos.x, this.pos.y, this.pos.level);
+    const others: { id: string; x: number; y: number; silhouette: boolean }[] = [];
+    for (const o of this.actors.visible()) if (o.pose.present) others.push({ id: o.id, x: o.x, y: o.y, silhouette: o.seen === 'silhouette' });
+    this.hooks.onMinimap({ you: { x: this.pos.x, y: this.pos.y, facing: a.facing }, others });
+  }
+
+  private fillState(): void {
+    const s = this.stage.state;
+    s.time = this.time;
+    s.playerX = this.pos.x;
+    s.playerY = this.pos.y;
+    s.floorPx = worldToScreen(0, 0, 0).sy - worldToScreen(0, 0, this.pos.level * STOREY).sy;
+    s.sight = this.sight;
+    s.indoors = this.indoors;
+    const trial = this.phase !== null && TRIAL_PHASES.has(this.phase.phase);
+    const los = this.isGhost || trial || this.phase?.phase === 'FINISHED' ? 0 : 1;
+    s.los += (los - s.los) * 0.06;
+    const speaker = trial && this.trial?.speaker ? this.actors.find(this.trial.speaker) : null;
+    s.spot += ((speaker ? 1 : 0) - s.spot) * 0.05;
+    if (speaker) {
+      const k = s.spot < 0.05 ? 1 : 0.08;
+      s.spotX += (speaker.sx - s.spotX) * k;
+      s.spotY += (speaker.sy - 40 - s.spotY) * k;
+      s.spotR = 150;
+    }
+  }
+
+  // ---------------------------------------------------------------- lights (runs right before Phaser renders)
+
+  private readonly ambient: [number, number, number] = [1, 1, 1];
+  private frameMs = 16;
+  private visionLit = false;
+  private readonly lightScene: LightScene;
+
+  /** The lantern in the viewer's hand, exactly as far as the server lets them see, and moonlight beyond it. */
+  private lantern(): void {
+    const night = this.stage.mood.grade.night;
+    if (night <= 0.05 || this.isGhost) return;
+    const flame = 0.94 + 0.04 * Math.sin(this.time * 8.3) + 0.02 * Math.sin(this.time * 19.7);
+    const k = night * flame;
+    this.stage.lights.drawLight(this.lanternMesh, 0.62 * k, 0.45 * k, 0.26 * k, this.sight * 1.12, 0.45);
+    // Enough for shapes, not for faces.
+    this.stage.lights.drawLight(this.lanternMesh, 0.05 * night, 0.07 * night, 0.12 * night, this.visionReach * 1.25, 0);
+  }
+
+  paint(): void {
+    const { stage, visionMesh, peopleMesh, roomMesh } = this;
+    const { lights, view, mood } = stage;
+    const { field, world } = this.loaded;
+    const g = mood.grade;
+    lights.begin();
+
+    const night = g.night;
+    const wantReach = this.phase?.phase === 'NIGHT' ? Math.max(this.sight, SIM.NIGHT_SILHOUETTE) + 1 : this.sight + 1;
+    const { x, y, level } = this.pos;
+    if (this.visionDirty || (night > 0.05) !== this.visionLit || level !== this.visionLevel || Math.abs(wantReach - this.visionReach) > 0.3 || Math.hypot(x - this.visionX, y - this.visionY) > 0.02) {
+      this.visionDirty = false;
+      this.visionLit = night > 0.05;
+      this.visionX = x;
+      this.visionY = y;
+      this.visionLevel = level;
+      this.visionReach = wantReach;
+      field.visible(level, x, y, level * STOREY + 0.9, wantReach, this.place.buildingId === null, this.vision);
+      lights.updateMesh(visionMesh, this.vision, true);
+      if (night > 0.05) {
+        field.visible(level, x, y, level * STOREY + 0.9, wantReach, this.place.buildingId === null, this.vision, false);
+        lights.updateMesh(this.lanternMesh, this.vision, true);
+      }
+    }
+    const people = this.people;
+    people.clear();
+    for (const a of this.actors.visible()) if (a.level === level) people.rect(a.sx - 26, a.sy - a.heightPx - 8, a.sx + 26, a.sy + 10);
+    const me = this.actors.local;
+    people.rect(me.sx - 34, me.sy - me.heightPx - 16, me.sx + 34, me.sy + 14);
+    lights.updateMesh(peopleMesh, people, true);
+
+    const ambient = g.ambient;
+    const inside = this.indoors;
+    // Rooms keep a little warmth of their own by day and lose some moonlight by night.
+    const dim = 1 - inside * (0.16 + 0.12 * night);
+    const base = this.ambient;
+    base[0] = ambient[0] * dim * (1 + 0.04 * inside);
+    base[1] = ambient[1] * dim;
+    base[2] = ambient[2] * dim * (1 - 0.06 * inside);
+    lights.beginLight(base);
+    const scene = this.lightScene;
+    scene.time = this.time;
+    scene.dtMs = this.frameMs;
+    scene.place = this.place;
+    scene.dark = this.dark;
+    scene.x = x;
+    scene.y = y;
+    this.lamps.draw(scene);
+    if (this.place.buildingId) this.lamps.drawSun(this.place.buildingId, this.place.level, mood);
+    if (this.isGhost) lights.addBlob(me.sx, me.sy - 40, 260, 170, 0.16, 0.26, 0.4);
+    // Marks must be readable at midnight.
+    for (const a of this.actors.visible()) if (a.targetable) lights.addBlob(a.sx, a.sy - 30, 95, 80, 0.5, 0.2, 0.14);
+    for (const f of this.ambience.glowing) lights.addBlob(f.sprite.x, f.sprite.y + 4, 24, 15, 0.3 * f.sprite.alpha, 0.34 * f.sprite.alpha, 0.1 * f.sprite.alpha);
+    this.loaded.town.eachGlow((gx, gy, w, h, a) => lights.addBlob(gx, gy, w * 0.8, h * 0.8, 0.3 * a, 0.19 * a, 0.08 * a));
+    this.cues.light(lights);
+    lights.flushBlobs();
+    lights.endLight();
+
+    lights.beginMask();
+    lights.drawMask(visionMesh, 1, 0);
+    this.lamps.drawSeen(view, this.loaded.town.shellAlpha, stage.cutout);
+    lights.drawMask(peopleMesh, 1, 0);
+    if (this.place.buildingId) {
+      const b = world.map.buildings.find((r) => r.id === this.place.buildingId);
+      if (b) this.layRoom(b.rect, level);
+    }
+    if (inside > 0.01) lights.drawMask(roomMesh, 0, 1);
+    lights.end();
+  }
+
+  /** Outline of the building on screen: its floor plus the back walls standing on it. */
+  private layRoom(r: { x: number; y: number; w: number; h: number }, level: Level): void {
+    const z = level * STOREY;
+    const top = z + STOREY;
+    const g = this.people;
+    g.clear();
+    const at = (x: number, y: number, h: number) => {
+      const p = worldToScreen(x, y, h);
+      return [p.sx, p.sy] as const;
+    };
+    const ring = [
+      at(r.x, r.y + r.h, z), at(r.x + r.w, r.y + r.h, z), at(r.x + r.w, r.y, z), at(r.x + r.w, r.y, top), at(r.x, r.y, top), at(r.x, r.y + r.h, top),
+    ];
+    const first = ring[0]!;
+    for (let i = 1; i < ring.length - 1; i++) {
+      g.flat(...first);
+      g.flat(...ring[i]!);
+      g.flat(...ring[i + 1]!);
+    }
+    this.stage.lights.updateMesh(this.roomMesh, g, true);
+  }
+
+  // ---------------------------------------------------------------- diagnostics and disposal
+
+  /** Development numbers; nothing in the game reads them. */
+  debug(): Record<string, number> {
+    const p = this.predictor.stats;
+    const mean = (a: Float32Array, n: number) => { let s = 0; for (let i = 0; i < n; i++) s += a[i]!; return n > 0 ? s / n : 0; };
+    const max = (a: Float32Array, n: number) => { let s = 0; for (let i = 0; i < n; i++) s = Math.max(s, a[i]!); return s; };
+    const nCpu = Math.min(this.cpuAt, this.cpu.length);
+    const nFrame = Math.min(this.stage.frames, this.stage.frameTimes.length);
+    const town = this.loaded.town.stats;
+    return {
+      cpuMean: mean(this.cpu, nCpu), cpuMax: max(this.cpu, nCpu), frameMean: mean(this.stage.frameTimes, nFrame), frameMax: max(this.stage.frameTimes, nFrame),
+      predictionMean: p.errorSum / Math.max(1, p.snapshots), predictionMax: p.errorMax, corrections: p.corrections, snaps: p.snaps, snapshots: p.snapshots, tickOffset: p.offset,
+      interpolationDelay: this.clock.delayMs, pieces: town.pieces, drawnPieces: town.drawn, rebuilds: town.rebuilds, particles: this.fx.count,
+      lightCalls: this.stage.lights.drawCalls, x: this.pos.x, y: this.pos.y, level: this.pos.level,
+    };
+  }
+
+  destroy(): void {
+    this.interaction.dispose();
+    this.labels.destroy();
+    this.lamps.destroy();
+    for (const m of [this.visionMesh, this.lanternMesh, this.peopleMesh, this.roomMesh]) this.stage.lights.deleteMesh(m);
+    for (const b of [this.stage.ground, this.stage.decals, this.stage.objects, this.stage.above, this.stage.glow, this.stage.labels]) {
+      b.items = [];
+      b.count = 0;
+    }
+    this.stage.pen.clear();
+    // Doors belong to the town, which survives a reconnection: leave it as a stranger would find it.
+    for (const id of [...this.openDoors]) this.turnDoor(id, false);
+  }
+}

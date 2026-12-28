@@ -1,0 +1,38 @@
+# Development services only: `docker compose up -d` (or `pnpm docker:up`). The game itself runs with `pnpm dev`.
+# Ports are bound to localhost and shifted (5433/6380) so they never clash with other projects on this machine.
+name: deadwood-dev
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: deadwood-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-deadwood}
+      # Development-only value. docker-compose.prod.yml has no defaults for secrets.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-deadwood_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-deadwood}
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: ["deadwood-postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    container_name: deadwood-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "volatile-ttl"]
+    ports: ["127.0.0.1:6380:6379"]
+    volumes: ["deadwood-redis:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  deadwood-postgres:
+  deadwood-redis:

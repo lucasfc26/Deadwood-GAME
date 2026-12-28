@@ -1,0 +1,105 @@
+# Production: docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+# TLS ends at the host's Nginx (infrastructure/nginx/deadwood.maselcorp.com.br.conf), which forwards to the `web`
+# container on localhost. Nothing here is reachable from outside the machine. See docs/DEPLOY.md.
+name: deadwood
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "20m", max-file: "10" }
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: deadwood-prod-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-deadwood}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-deadwood}
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    networks: [internal]
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: deadwood-prod-redis
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
+    # Sessions carry a TTL, so under memory pressure the ones closest to expiring go first.
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDISCLI_AUTH\" --appendonly yes --maxmemory 256mb --maxmemory-policy volatile-ttl"]
+    volumes: ["redis:/data"]
+    networks: [internal]
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build: { context: ., dockerfile: infrastructure/docker/server.Dockerfile, target: migrate }
+    image: deadwood-migrate
+    container_name: deadwood-prod-migrate
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-deadwood}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-deadwood}
+    networks: [internal]
+    depends_on: { postgres: { condition: service_healthy } }
+
+  server:
+    <<: *hardening
+    build: { context: ., dockerfile: infrastructure/docker/server.Dockerfile, target: runtime }
+    image: deadwood-server
+    container_name: deadwood-prod-server
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-deadwood}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-deadwood}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?set ALLOWED_ORIGINS}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      TRUST_PROXY: ${TRUST_PROXY:-2}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      SESSION_DAYS: ${SESSION_DAYS:-30}
+      MASELCORP_API_URL: ${MASELCORP_API_URL:-}
+      MASELCORP_CLIENT_ID: ${MASELCORP_CLIENT_ID:-}
+      MASELCORP_CLIENT_SECRET: ${MASELCORP_CLIENT_SECRET:-}
+    tmpfs: ["/tmp"]
+    # `edge` gives it a way out to the platform's API; the databases have none.
+    networks: [internal, edge]
+    logging: *logging
+    mem_limit: 1g
+    # Time to save matches that are still in the retry queue.
+    stop_grace_period: 30s
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+
+  web:
+    <<: *hardening
+    build: { context: ., dockerfile: infrastructure/docker/client.Dockerfile }
+    image: deadwood-web
+    container_name: deadwood-prod-web
+    restart: unless-stopped
+    tmpfs: ["/tmp"]
+    networks: [edge]
+    ports: ["127.0.0.1:${WEB_PORT:-8095}:8080"]
+    logging: *logging
+    depends_on: { server: { condition: service_healthy } }
+
+networks:
+  internal: { internal: true }
+  edge: {}
+volumes:
+  postgres:
+  redis:

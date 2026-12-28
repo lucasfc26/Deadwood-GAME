@@ -1,0 +1,27 @@
+{
+  "name": "@deadwood/client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "vite", "build": "tsc --noEmit && vite build", "typecheck": "tsc --noEmit", "preview": "vite preview" },
+  "dependencies": {
+    "@deadwood/game-core": "workspace:*",
+    "@deadwood/game-data": "workspace:*",
+    "@deadwood/protocol": "workspace:*",
+    "@deadwood/shared": "workspace:*",
+    "phaser": "3.90.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "socket.io-client": "^4.8.4",
+    "three": "^0.188.0",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "typescript": "^6.0.2",
+    "vite": "^8.0.0"
+  }
+}

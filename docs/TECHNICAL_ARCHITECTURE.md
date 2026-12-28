@@ -1,0 +1,64 @@
+# Arquitetura técnica
+
+## Visão geral
+
+```text
+navegador                                         servidor (Node 22+)
+┌──────────────────────────────────────┐          ┌──────────────────────────────────────┐
+│ ui/    React + Zustand               │  REST    │ NestJS: auth, perfil, loja, salas    │
+│ net/   REST + Socket.IO              │◄────────►│ gateway: validação zod, limites      │
+│ game/  Phaser 3: predição, câmera    │ WebSocket│ game: um laço de 20 Hz por partida   │
+│ art/   Three.js: modelos -> sprites  │          │   └─ MatchEngine (game-core)         │
+│ audio/ WebAudio: música e efeitos    │          │ persistência: Prisma / memória       │
+└──────────────┬───────────────────────┘          └───────┬───────────────┬──────────────┘
+               │   packages/{shared, protocol, game-data, game-core}      │
+               └──────────────────────────────────────────┘        PostgreSQL + Redis
+```
+
+## Decisões
+
+### 1. Regras em TypeScript puro, fora do NestJS
+`game-core` não conhece rede, banco, relógio nem DOM. O servidor chama `tick(now)`, `command()` e `drain()`. Por isso
+uma partida inteira roda em teste, sem subir nada, e a apresentação pode ser trocada sem tocar nas regras.
+
+### 2. O motor decide quem recebe cada informação
+Toda mensagem sai do motor com a lista explícita de destinatários (`Outbound.to`), e o estado contínuo é um `Snapshot`
+montado para um jogador. O transporte não filtra nada, então não há como esquecer um filtro nele. À noite, quem está
+longe chega como silhueta com um identificador opaco.
+
+### 3. Duas seeds
+A cidade nasce de `townSeed`, que é pública: cliente e servidor geram o mesmo mapa, que nunca trafega. Papéis, eventos e
+demais sorteios usam `secretSeed`, que só é publicada no fim da partida, para auditoria.
+
+### 4. Colisão compartilhada, autoridade única
+`World.move` é o mesmo código na simulação e na predição do cliente. Isso não duplica regra: o cliente antecipa o próprio
+movimento e se corrige pelo servidor.
+
+### 5. Sprites pré-renderizados a partir de 3D procedural
+O roadmap pede Phaser 3 (2D) com aparência de cartoon 3D. Os modelos são construídos em Three.js e renderizados no
+navegador para atlas isométricos, com a mesma projeção do mundo (ortográfica, 30 graus). Consequências:
+- não há arquivos de arte; cosméticos e cidades novas são combinações de código e dados;
+- a iluminação é consistente entre personagens, prédios e objetos;
+- a migração futura para 3D em tempo real reaproveita os modelos.
+O custo é o tempo de preparação no início da partida.
+
+### 6. Funções orientadas a dados
+Uma função é um `RoleDef`; suas habilidades listam `effects`, interpretados por um registro. O motor não testa o ID da
+função em nenhum ponto.
+
+### 7. Diferenças em relação à estrutura sugerida
+`packages/validation` foi incorporado a `protocol` (os schemas zod são o próprio contrato) e `packages/config` ao
+`tsconfig.base.json`. Não há pasta `assets/`, porque arte e som são gerados por código.
+
+## Máquina de estados
+
+```text
+LOBBY ─► PREPARATION ─► DAY ─► NIGHT ─► DAWN ─► DISCUSSION ─► VOTING ─► RESOLUTION ─┐
+                         ▲                                                           │
+                         └───────────────────────────────────────────────────────────┘
+                  vitória verificada a cada morte e a cada troca de fase ─► FINISHED
+```
+
+## Versões
+Node 22+, TypeScript 6, NestJS 12, Prisma 6.19, React 19, Vite 8, Phaser 3.90, Three 0.188, zod 4. São as mesmas linhas
+usadas pela MaselCorp Games.

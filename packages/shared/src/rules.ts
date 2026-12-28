@@ -1,0 +1,145 @@
+import type { AnimId, FactionId, GameMode, Msg, RoleId, TownEventId } from './ids.js';
+
+/** Simulation constants shared by the server simulation and client prediction. */
+export const SIM = {
+  TICK_HZ: 20,
+  TICK_MS: 50,
+  WALK_SPEED: 3.1,
+  RUN_SPEED: 4.9,
+  PLAYER_RADIUS: 0.28,
+  INTERACT_RADIUS: 1.5,
+  KILL_RADIUS: 1.6,
+  DAY_SIGHT: 17,
+  NIGHT_SIGHT: 6.5,
+  /** Between NIGHT_SIGHT and this, people are anonymous silhouettes. */
+  NIGHT_SILHOUETTE: 11,
+  MIN_PLAYERS: 4,
+  MAX_PLAYERS: 12,
+} as const;
+
+export type TargetKind = 'none' | 'player' | 'body' | 'evidence' | 'place' | 'player_text' | 'two_players';
+export type AbilityPhase = 'DAY' | 'NIGHT';
+
+/**
+ * Data-driven ability. The engine never branches on a role id: `effects` are interpreted by a registry of effect
+ * handlers, so a new role is a new data entry (plus a new handler only when it introduces a brand new verb).
+ */
+export interface AbilityDef {
+  id: string;
+  nameKey: string;
+  descKey: string;
+  icon: string;
+  phases: AbilityPhase[];
+  target: TargetKind;
+  targetRules: {
+    /** Tiles; null = remote. */
+    range: number | null;
+    allowSelf: boolean;
+    allowAllies: boolean;
+    requiresLineOfSight: boolean;
+  };
+  /** Wind-up; the use is cancelled when the target leaves range or the user is detained. */
+  castMs: number;
+  cooldownMs: number;
+  /** null = unlimited. */
+  usesPerPhase: number | null;
+  usesPerMatch: number | null;
+  /** instant: applied when the cast ends. dawn: queued and resolved at DAWN by priority. */
+  resolution: 'instant' | 'dawn';
+  /** Lower resolves first (protections < manipulations < kills < information). */
+  priority: number;
+  anim: AnimId;
+  /** Others nearby can hear it (a gunshot) with this radius in tiles. 0 = silent. */
+  noise: number;
+  effects: EffectSpec[];
+}
+export interface EffectSpec {
+  type: string;
+  params?: Record<string, string | number | boolean>;
+}
+
+export interface RoleDef {
+  id: RoleId;
+  faction: FactionId;
+  nameKey: string;
+  descKey: string;
+  tipKey: string;
+  icon: string;
+  color: string;
+  abilities: AbilityDef[];
+  /** Id of a win-condition checker plus parameters. */
+  win: { type: string; params?: Record<string, number> };
+  unique: boolean;
+  /** Relative chance to be drawn inside its faction. */
+  weight: number;
+  /** 'killing' roles guarantee that the gang can act; at least one is always dealt. */
+  tags: string[];
+}
+
+export interface Composition {
+  town: number;
+  gang: number;
+  neutral: number;
+}
+
+export interface MatchSettings {
+  mode: GameMode;
+  maxPlayers: number;
+  durations: {
+    preparation: number;
+    day: number;
+    night: number;
+    dawn: number;
+    discussion: number;
+    /** Per accused. */
+    defense: number;
+    voting: number;
+    resolution: number;
+  };
+  voting: {
+    open: boolean;
+    allowAbstain: boolean;
+    absoluteMajority: boolean;
+    accusationsPerPlayer: number;
+    /** When true a vote is held even with no formal accusation (everyone is a candidate). */
+    mandatory: boolean;
+    revealRole: boolean;
+    lastWords: boolean;
+    tie: 'none' | 'revote';
+  };
+  rules: {
+    revealRoleOnDeath: boolean;
+    ghosts: boolean;
+    gangKnowsAllies: boolean;
+    reconnectSeconds: number;
+    /** Hard stop: after this many rounds the leading condition decides. */
+    maxRounds: number;
+  };
+  /** null = use the default table for the player count. */
+  composition: Composition | null;
+  enabledRoles: RoleId[];
+  events: { enabled: TownEventId[]; frequency: number };
+}
+
+export const EVIDENCE_TYPES = [
+  'footprint', 'blood', 'casing', 'fabric', 'witness', 'document', 'object', 'body_report', 'rumor', 'investigation', 'poison',
+] as const;
+export type EvidenceType = (typeof EVIDENCE_TYPES)[number];
+
+/** Evidence as a player sees it. Whether it was tampered with is never sent before the match ends. */
+export interface EvidenceView {
+  id: string;
+  type: EvidenceType;
+  /** How it was obtained. */
+  origin: Msg;
+  text: Msg;
+  /** Round number and in-game clock ("22:40"). */
+  round: number;
+  clock: string;
+  placeName: string;
+  x: number;
+  y: number;
+  /** 0..1, as estimated by the holder. */
+  reliability: number;
+  sharedBy: string | null;
+}

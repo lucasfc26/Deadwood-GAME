@@ -1,0 +1,390 @@
+import type { ActorView, BodyView, FootprintView, PublicPlayer, Snapshot } from '@deadwood/protocol';
+import { SIM, STOREY, worldToScreen, type AnimId, type Facing, type Level } from '@deadwood/shared';
+import { Sprite } from '../gfx/sprite';
+import { Effect } from '../gfx/world-pipeline';
+import { ActorTrack, newPose, type ActorPose, type ServerClock } from '../sim/interpolation';
+import type { Grade } from './mood';
+import type { Particles } from './particles';
+import type { Skin, Wardrobe } from './skins';
+
+const SHADE = 0x0b0d1c;
+const SUN_SHADE = 0x24141c;
+const FADE_MS = 180;
+
+/** Something with a body in the world: the local player, another player, a shape in the dark or a ghost. */
+export class Actor {
+  readonly body: Sprite;
+  readonly contact: Sprite;
+  readonly cast: Sprite;
+  readonly ring: Sprite;
+  readonly held: Sprite;
+  readonly track = new ActorTrack();
+  readonly pose: ActorPose = newPose();
+  skin: Skin | null = null;
+  player: PublicPlayer | null = null;
+  seen: ActorView['seen'] = 'clear';
+  local = false;
+  ally = false;
+  x = 0;
+  y = 0;
+  level: Level = 0;
+  facing: Facing = 0;
+  anim: AnimId = 'idle';
+  private animTime = 0;
+  carrying: string | undefined;
+  speed = 0;
+  alpha = 0;
+  /** Projected position of the feet. */
+  sx = 0;
+  sy = 0;
+  /** Distance walked since the last footstep. */
+  stride = 0;
+  /** Inside a building whose shell is standing between them and the viewer. */
+  veiled = false;
+  hovered = false;
+  targetable = false;
+
+  constructor(readonly id: string, fx: Particles) {
+    this.body = new Sprite(fx.region('dot'));
+    this.contact = new Sprite(fx.region('shadow'));
+    this.cast = new Sprite(fx.region('dot'));
+    this.ring = new Sprite(fx.region('ring'));
+    this.held = new Sprite(fx.region('sack'));
+    this.contact.tint = 0x1c1018;
+    this.cast.effect = Effect.fill;
+    this.cast.tint = SUN_SHADE;
+    this.contact.scaleX = 0.86;
+    this.contact.scaleY = 0.78;
+  }
+
+  get heightPx(): number {
+    return this.skin?.heightPx ?? 96;
+  }
+
+  /** Restarts the clip only when the animation really changes. */
+  play(anim: AnimId, dtMs: number): void {
+    if (anim !== this.anim) {
+      const gait = (a: AnimId) => a === 'walk' || a === 'run' || a === 'carry';
+      if (!(gait(anim) && gait(this.anim))) this.animTime = 0;
+      this.anim = anim;
+    }
+    let rate = 1;
+    // Feet match the ground speed, so nobody skates while being interpolated or corrected.
+    if (anim === 'walk') rate = Math.max(0.5, Math.min(1.5, this.speed / SIM.WALK_SPEED));
+    if (anim === 'run') rate = Math.max(0.6, Math.min(1.4, this.speed / SIM.RUN_SPEED));
+    if (anim === 'carry') rate = this.speed > 0.4 ? this.speed / SIM.WALK_SPEED : 0;
+    this.animTime += (dtMs / 1000) * rate;
+  }
+
+  layout(grade: Grade, shadows: boolean, time: number): void {
+    const z = this.level * STOREY;
+    const p = worldToScreen(this.x, this.y, z);
+    this.sx = p.sx;
+    this.sy = p.sy;
+    const ghost = this.seen === 'ghost';
+    const dark = this.seen === 'silhouette';
+    const lift = ghost ? 9 + Math.sin(time * 1.9 + this.sx * 0.01) * 3 : 0;
+    const depth = this.x + this.y + (this.veiled ? 6 : 0);
+    const frame = this.skin?.frame(this.anim, this.facing, this.animTime);
+    const b = this.body;
+    if (frame) {
+      b.region = frame.region;
+      b.flip = frame.flip;
+    }
+    b.x = p.sx;
+    b.y = p.sy - lift;
+    b.depth = depth;
+    b.effect = dark ? Effect.fill : Effect.normal;
+    b.tint = dark ? SHADE : ghost ? 0xa9d4ff : 0xffffff;
+    b.alpha = this.alpha * (ghost ? 0.5 : dark ? 0.94 : this.veiled ? 0.5 : 1);
+
+    const c = this.contact;
+    c.x = p.sx;
+    c.y = p.sy;
+    c.alpha = this.alpha * (ghost ? 0.12 : this.veiled ? 0 : dark ? 0.34 : 0.5);
+
+    const s = this.cast;
+    s.region = b.region;
+    s.flip = b.flip;
+    s.x = p.sx;
+    s.y = p.sy;
+    const h = b.region.ay;
+    s.scaleY = grade.sunLength;
+    s.skew = h * grade.sunSlant;
+    s.alpha = shadows && !ghost && !dark && !this.veiled ? this.alpha * grade.sunAlpha : 0;
+
+    const r = this.ring;
+    r.x = p.sx;
+    r.y = p.sy;
+    const pulse = 1 + Math.sin(time * 4) * 0.04;
+    const mark = this.targetable || this.hovered;
+    r.scaleX = r.scaleY = (mark ? 0.62 : 0.5) * pulse;
+    r.tint = this.targetable ? 0xff6a4a : this.hovered ? 0xffe9b0 : this.ally ? 0xd8483c : 0xffd98a;
+    r.alpha = this.alpha * (mark ? 0.95 : this.ally ? 0.62 : this.local ? 0.34 : 0);
+
+    const o = this.held;
+    o.alpha = this.carrying && !dark ? b.alpha : 0;
+    if (o.alpha > 0) {
+      // In front of the chest, or behind the back when facing away.
+      const away = this.facing >= 3 && this.facing <= 5;
+      const side = this.facing === 6 || this.facing === 7 || this.facing === 5 ? 1 : this.facing === 2 || this.facing === 1 || this.facing === 3 ? -1 : 0;
+      const bob = Math.abs(Math.sin(this.animTime * 7)) * (this.speed > 0.4 ? 2.5 : 0);
+      const big = this.carrying === 'body';
+      o.x = p.sx + side * 13;
+      o.y = p.sy - lift - (big ? 62 : 40) - bob;
+      o.depth = depth + (away && !big ? -0.02 : 0.02);
+      o.scaleX = o.scaleY = big ? 1.05 : 0.8;
+    }
+  }
+}
+
+/** `ActorView.carrying` -> effect frame. Unknown items look like a sack. */
+const HELD: Record<string, 'sack' | 'letter' | 'crate' | 'bottle' | 'bundle' | 'flowers'> = {
+  body: 'bundle', letter: 'letter', parcel: 'crate', sack: 'sack', flowers: 'flowers', bottle: 'bottle',
+};
+
+interface Corpse {
+  sprite: Sprite;
+  contact: Sprite;
+  view: BodyView;
+  alpha: number;
+  stamp: number;
+  facing: Facing;
+  sx: number;
+  sy: number;
+  hovered: boolean;
+  targetable: boolean;
+  /** Seconds since the fall; a body that was already there starts at the end of the clip. */
+  age: number;
+}
+
+export class Actors {
+  readonly local: Actor;
+  private readonly remote = new Map<string, Actor>();
+  private readonly corpses = new Map<string, Corpse>();
+  private players = new Map<string, PublicPlayer>();
+  private allies = new Set<string>();
+  private readonly prints: Sprite[] = [];
+  private readonly printAt = new Map<number, number>();
+  private printCount = 0;
+  private stamp = 0;
+  private lastPrints = 0;
+  /** Sprites under the actors, in the order they must be drawn. */
+  readonly floor: Sprite[] = [];
+  /** Sprites sorted with the scenery. */
+  readonly standing: Sprite[] = [];
+
+  constructor(you: string, private readonly fx: Particles, private readonly wardrobe: Wardrobe) {
+    this.local = new Actor(you, fx);
+    this.local.local = true;
+    this.local.alpha = 1;
+  }
+
+  setPlayers(players: readonly PublicPlayer[]): void {
+    this.players = new Map(players.map((p) => [p.id, p]));
+    this.dress(this.local);
+    for (const a of this.remote.values()) this.dress(a);
+    for (const c of this.corpses.values()) this.dressCorpse(c);
+  }
+  setAllies(ids: readonly string[]): void {
+    this.allies = new Set(ids);
+    for (const a of this.remote.values()) a.ally = this.allies.has(a.id);
+  }
+  playerOf(id: string): PublicPlayer | undefined {
+    return this.players.get(id);
+  }
+
+  private dress(a: Actor): void {
+    const player = a.seen === 'silhouette' ? null : (this.players.get(a.id) ?? null);
+    a.player = player;
+    a.skin = (player && this.wardrobe.of(player.appearance)) ?? this.wardrobe.stranger;
+  }
+
+  applySnapshot(s: Snapshot): void {
+    const stamp = ++this.stamp;
+    for (const view of s.actors) {
+      let a = this.remote.get(view.id);
+      if (!a) {
+        a = new Actor(view.id, this.fx);
+        a.seen = view.seen;
+        a.ally = this.allies.has(view.id);
+        this.dress(a);
+        this.remote.set(view.id, a);
+      }
+      a.track.push(s.t, view);
+    }
+    for (const a of this.remote.values()) if (a.track.lastT < s.t) a.track.absent(s.t);
+
+    for (const view of s.bodies) {
+      let c = this.corpses.get(view.id);
+      if (!c) {
+        // Any stable facing will do; it says nothing about how it happened.
+        let hash = 0;
+        for (const ch of view.id) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
+        const fallen = view.playerId ? this.remote.get(view.playerId) : undefined;
+        const witnessed = fallen !== undefined && fallen.alpha > 0.4 && Math.hypot(fallen.x - view.x, fallen.y - view.y) < 1.5;
+        c = {
+          age: witnessed ? 0 : 1e4,
+          sprite: new Sprite(this.fx.region('dot')), contact: new Sprite(this.fx.region('shadow')), view, alpha: 0, stamp, sx: 0, sy: 0,
+          facing: witnessed ? fallen.facing : (Math.abs(hash) % 8) as Facing, hovered: false, targetable: false,
+        };
+        c.contact.tint = 0x1c1018;
+        this.corpses.set(view.id, c);
+      }
+      c.view = view;
+      c.stamp = stamp;
+      this.dressCorpse(c);
+    }
+    if (s.footprints) this.setFootprints(s.footprints, s.t);
+  }
+
+  private dressCorpse(c: Corpse): void {
+    const known = c.view.playerId ? this.players.get(c.view.playerId) : undefined;
+    const skin = (known && this.wardrobe.of(known.appearance)) ?? this.wardrobe.stranger;
+    const frame = skin?.frame('death', c.facing, c.age);
+    if (frame) {
+      c.sprite.region = frame.region;
+      c.sprite.flip = frame.flip;
+    }
+    c.sprite.effect = known ? Effect.normal : Effect.fill;
+    c.sprite.tint = known ? 0xe6dad6 : SHADE;
+  }
+
+  private setFootprints(list: readonly FootprintView[], t: number): void {
+    this.lastPrints = t;
+    const next = new Map<number, number>();
+    let n = 0;
+    for (const f of list) {
+      let s = this.prints[n];
+      if (!s) {
+        s = new Sprite(this.fx.region('sole0'));
+        this.prints.push(s);
+      }
+      const p = worldToScreen(f.x, f.y, f.level * STOREY);
+      s.region = this.fx.region(`sole${Math.max(0, Math.min(5, f.sole)) as 0 | 1 | 2 | 3 | 4 | 5}`);
+      // Left and right foot alternate.
+      const side = f.id % 2 === 0 ? 4 : -4;
+      const angle = f.facing * (Math.PI / 4) + Math.PI;
+      s.x = p.sx + Math.cos(angle) * side;
+      s.y = p.sy + Math.sin(angle) * side * 0.5;
+      s.rotation = angle;
+      s.scaleX = 0.5;
+      s.scaleY = 0.5 * (0.62 + 0.38 * Math.abs(Math.sin(angle)));
+      s.tint = 0x3a2216;
+      s.alpha = 0.55 * Math.min(1, f.fresh * 1.15) * (this.printAt.has(f.id) ? 1 : 0.8);
+      next.set(f.id, n);
+      n++;
+    }
+    this.printAt.clear();
+    for (const [id, i] of next) this.printAt.set(id, i);
+    this.printCount = n;
+  }
+
+  /**
+   * @param veiled is the actor behind the shell of a building the viewer is not in (seen through a window)?
+   * @param extra other things that stand among the actors
+   */
+  update(
+    dtMs: number, localNow: number, clock: ServerClock, grade: Grade, shadows: boolean, time: number,
+    veiled: (a: Actor) => boolean, onStep: (a: Actor) => void, extra: readonly Sprite[],
+  ): void {
+    const t = clock.renderTime(localNow);
+    const fade = dtMs / FADE_MS;
+    this.floor.length = this.standing.length = 0;
+    if (t - this.lastPrints < 4000) for (let i = 0; i < this.printCount; i++) this.floor.push(this.prints[i]!);
+
+    for (const [id, a] of this.remote) {
+      const p = a.track.sample(t, a.pose);
+      a.alpha = p.present ? Math.min(1, a.alpha + fade) : Math.max(0, a.alpha - fade);
+      if (!p.present && a.alpha === 0) {
+        if (t - a.track.lastT > 4000) this.remote.delete(id);
+        continue;
+      }
+      if (p.present) {
+        const moved = Math.hypot(p.x - a.x, p.y - a.y);
+        a.stride += moved < 1 ? moved : 0;
+        a.x = p.x;
+        a.y = p.y;
+        a.level = p.level;
+        a.facing = p.facing;
+        a.speed = p.speed;
+        a.carrying = p.carrying;
+        if (a.seen !== p.seen) {
+          a.seen = p.seen;
+          this.dress(a);
+        }
+      }
+      a.play(p.anim, dtMs);
+      this.place(a, grade, shadows, time, veiled, onStep);
+    }
+    if (this.local.skin) this.place(this.local, grade, shadows, time, veiled, onStep);
+
+    for (const [id, c] of this.corpses) {
+      const present = c.stamp === this.stamp;
+      c.alpha = present ? Math.min(1, c.alpha + fade) : c.alpha - fade;
+      if (c.alpha <= 0 && !present) {
+        this.corpses.delete(id);
+        continue;
+      }
+      if (c.age < 5) {
+        c.age += dtMs / 1000;
+        this.dressCorpse(c);
+      }
+      const p = worldToScreen(c.view.x, c.view.y, c.view.level * STOREY);
+      c.sx = c.sprite.x = c.contact.x = p.sx;
+      c.sy = c.sprite.y = c.contact.y = p.sy;
+      c.sprite.depth = c.view.x + c.view.y - 0.25;
+      c.sprite.alpha = c.alpha;
+      c.contact.scaleX = c.hovered || c.targetable ? 1.7 : 1.5;
+      c.contact.scaleY = 1.2;
+      c.contact.tint = c.targetable ? 0xff6a4a : c.hovered ? 0xffe9b0 : 0x1c1018;
+      c.contact.alpha = c.alpha * 0.5;
+      this.floor.push(c.contact);
+      this.standing.push(c.sprite);
+    }
+    for (const s of extra) this.standing.push(s);
+    if (this.fx.world.length > 0) for (const s of this.fx.world) this.standing.push(s);
+    sortByDepth(this.standing);
+  }
+
+  private place(a: Actor, grade: Grade, shadows: boolean, time: number, veiled: (a: Actor) => boolean, onStep: (a: Actor) => void): void {
+    a.veiled = veiled(a);
+    if (a.carrying) a.held.region = this.fx.region(HELD[a.carrying] ?? 'sack');
+    a.layout(grade, shadows, time);
+    const reach = a.speed > (SIM.WALK_SPEED + SIM.RUN_SPEED) / 2 ? 1.25 : 0.82;
+    if (a.stride > reach) {
+      a.stride = 0;
+      if (a.seen !== 'ghost') onStep(a);
+    }
+    if (a.cast.alpha > 0) this.floor.push(a.cast);
+    this.floor.push(a.contact);
+    if (a.ring.alpha > 0) this.floor.push(a.ring);
+    this.standing.push(a.body);
+    if (a.held.alpha > 0) this.standing.push(a.held);
+  }
+
+  *visible(): Iterable<Actor> {
+    for (const a of this.remote.values()) if (a.alpha > 0.02) yield a;
+  }
+  *bodies(): Iterable<Corpse> {
+    yield* this.corpses.values();
+  }
+  find(id: string): Actor | null {
+    if (id === this.local.id) return this.local;
+    const a = this.remote.get(id);
+    return a && a.alpha > 0.02 ? a : null;
+  }
+}
+
+/** Insertion sort: the list is short and nearly ordered from one frame to the next. */
+export function sortByDepth(list: Sprite[]): void {
+  for (let i = 1; i < list.length; i++) {
+    const s = list[i]!;
+    let j = i - 1;
+    while (j >= 0 && list[j]!.depth > s.depth) {
+      list[j + 1] = list[j]!;
+      j--;
+    }
+    list[j + 1] = s;
+  }
+}

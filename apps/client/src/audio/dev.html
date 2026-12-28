@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <title>DEADWOOD - bancada de som</title>
+    <style>
+      :root { color-scheme: dark; }
+      body { margin: 0; padding: 20px 28px 60px; background: #211a16; color: #eadcc4; font: 14px/1.45 Georgia, serif; }
+      h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 22px 0 8px; color: #d99a4e; }
+      button { font: 13px Georgia, serif; margin: 0 6px 6px 0; padding: 6px 11px; color: #eadcc4; background: #3a2c23; border: 1px solid #6b4d36; border-radius: 4px; cursor: pointer; }
+      button:hover { background: #4d3929; } button.on { background: #a85f2c; border-color: #e3a35c; }
+      label { display: inline-flex; gap: 6px; align-items: center; margin-right: 18px; } input[type='range'] { width: 130px; accent-color: #d99a4e; }
+      canvas { display: block; max-width: 100%; margin: 8px 0; background: #120d0a; border: 1px solid #4b382a; }
+      pre { white-space: pre-wrap; background: #18120e; padding: 10px; border: 1px solid #4b382a; max-height: 420px; overflow: auto; font: 12px/1.4 Consolas, monospace; }
+      #now { min-height: 22px; color: #b9a585; }
+    </style>
+  </head>
+  <body>
+    <h1>Bancada de som</h1>
+    <div id="now">Clique em qualquer botao para ligar o audio.</div>
+    <div id="panel"></div>
+    <canvas id="scope" width="1200" height="110"></canvas>
+    <h2>Medicoes (renderizacao offline)</h2>
+    <div id="measure"></div>
+    <canvas id="view" width="1200" height="420"></canvas>
+    <pre id="log"></pre>
+    <script type="module" src="./dev.ts"></script>
+  </body>
+</html>

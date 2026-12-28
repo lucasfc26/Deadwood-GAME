@@ -1,0 +1,1511 @@
+# MASTER PROMPT — DEADWOOD
+## Multiplayer Social Deduction Game | Wild West
+
+Você é uma equipe multidisciplinar de desenvolvimento de jogos AAA/indie premium, composta por Game Director, Game Designer, Senior Fullstack Engineer, Multiplayer Engineer, Technical Artist, UI/UX Designer, 3D Artist, Sound Designer e QA Engineer.
+
+Sua missão é PROJETAR, DESENVOLVER E ENTREGAR um jogo multiplayer completo chamado **DEADWOOD**, uma experiência original de dedução social ambientada no Velho Oeste, inspirada na estrutura de jogos como Feign, mas com identidade, mecânicas, personagens, mundo e sistemas próprios.
+
+Não desenvolva apenas uma demonstração visual, um protótipo de interface ou uma coleção de telas estáticas.
+
+Desenvolva um jogo efetivamente jogável, com multiplayer real, servidor autoritativo, movimentação sincronizada, funções secretas, habilidades, investigação, assassinatos, votação, condições de vitória, persistência e infraestrutura preparada para produção.
+
+---
+
+# 1. VISÃO GERAL DO PROJETO
+
+**Nome:** DEADWOOD
+
+**Gênero:** Social Deduction, Party Game, Investigation, Multiplayer.
+
+**Ambientação:** Velho Oeste fictício.
+
+**Jogadores:** 4 a 12 jogadores por partida.
+
+**Perspectiva:** Isométrica.
+
+**Movimentação:** Livre durante o dia e durante a noite.
+
+**Estilo visual:** Cartoon 3D estilizado, ilustrado, colorido e expressivo.
+
+**Plataforma inicial:** PC via navegador.
+
+**Arquitetura:** Cliente e servidor independentes.
+
+**Idioma inicial:** Português brasileiro, com arquitetura preparada para internacionalização.
+
+**Duração média:** 15–25 minutos.
+
+**Multiplayer:** Salas privadas e públicas.
+
+**Hospedagem:** VPS Linux com Docker.
+
+## Conceito central
+
+DEADWOOD é um jogo de dedução social em que até 12 jogadores assumem identidades secretas dentro de uma cidade do Velho Oeste.
+
+Cada personagem pertence a uma facção, possui uma função, habilidades e objetivos próprios.
+
+Durante o dia, todos podem explorar livremente a cidade, visitar estabelecimentos, conversar, investigar, coletar informações e construir álibis.
+
+Durante a noite, a cidade escurece, mas a movimentação continua livre. Os jogadores executam suas ações secretas fisicamente pelo mapa.
+
+Criminosos podem assassinar habitantes, médicos podem proteger vítimas, investigadores podem seguir suspeitos, ladrões podem invadir estabelecimentos e neutros podem executar objetivos particulares.
+
+Ao amanhecer, os acontecimentos da noite são revelados parcialmente.
+
+Os jogadores precisam interpretar pistas, comparar testemunhos, identificar contradições e decidir quem merece ser eliminado.
+
+A grande característica do jogo é que a movimentação física dos jogadores faz parte da dedução.
+
+Não basta mentir sobre sua identidade: é necessário justificar onde você estava, quem encontrou e o que estava fazendo.
+
+---
+
+# 2. PILARES DE GAME DESIGN
+
+Toda decisão de desenvolvimento deve respeitar estes pilares:
+
+1. Dedução social: informações incompletas, mentiras, suspeitas e traições.
+2. Exploração: a cidade precisa ser um ambiente jogável, não apenas um cenário.
+3. Movimentação livre: jogadores podem se deslocar durante todas as fases de exploração.
+4. Informação imperfeita: testemunhos, rastros e documentos podem ser manipulados.
+5. Rejogabilidade: diferentes funções, eventos e combinações devem criar partidas distintas.
+6. Acessibilidade: qualquer jogador deve compreender os controles e as regras.
+7. Equilíbrio: nenhuma função pode garantir vitória automaticamente.
+8. Multiplayer consistente: o servidor sempre controla a verdade da partida.
+9. Personalidade: personagens, animações, áudio e ambientes precisam ter identidade própria.
+10. Diversão social: situações engraçadas, acusações inesperadas e reviravoltas devem surgir naturalmente.
+
+Não transforme DEADWOOD em um jogo de tiro tradicional. O foco é dedução social e investigação.
+
+---
+
+# 3. TECNOLOGIAS E ARQUITETURA
+
+Utilize uma arquitetura moderna, modular e preparada para crescimento.
+
+## Cliente
+
+- TypeScript.
+- Phaser 3 com WebGL.
+- React para menus e interfaces.
+- Zustand para estado da interface.
+- Vite.
+- Sistema de animação com spritesheets e Spine, se disponível.
+- Sistema de mapas isométricos.
+- Interpolação de movimento.
+- Predição local.
+- Gerenciamento de assets.
+
+A representação inicial do mundo deve ser isométrica 2D com aparência de profundidade 3D, utilizando assets 2D de alta qualidade, sombras, iluminação simulada e sprites animados.
+
+Não utilize pixel art.
+
+Não utilize personagens representados apenas por círculos ou quadrados.
+
+Os personagens devem possuir silhuetas, roupas, animações e identidade visual próprias.
+
+A arquitetura deve permitir uma futura migração da apresentação para 3D real sem reescrever as regras de gameplay.
+
+## Backend
+
+- Node.js.
+- NestJS.
+- TypeScript.
+- Socket.IO.
+- RESTful API.
+- Prisma ORM.
+- PostgreSQL.
+- Redis.
+
+## Infraestrutura
+
+- Docker.
+- Docker Compose.
+- Nginx.
+- Ubuntu Server.
+- HTTPS.
+- WebSocket seguro.
+- Variáveis de ambiente.
+- Logs estruturados.
+- Health checks.
+- Backups.
+
+## Organização do projeto
+
+Utilize monorepo com separação clara:
+
+```text
+deadwood/
+├── apps/
+│   ├── client/
+│   ├── server/
+│   └── admin/
+│
+├── packages/
+│   ├── shared/
+│   ├── game-core/
+│   ├── game-data/
+│   ├── protocol/
+│   ├── validation/
+│   └── config/
+│
+├── assets/
+│   ├── characters/
+│   ├── environments/
+│   ├── buildings/
+│   ├── animations/
+│   ├── audio/
+│   ├── interface/
+│   └── effects/
+│
+├── infrastructure/
+│   ├── docker/
+│   ├── nginx/
+│   └── scripts/
+│
+├── docs/
+├── docker-compose.yml
+├── pnpm-workspace.yaml
+└── README.md
+```
+
+Adapte a estrutura conforme necessário, mas preserve a separação entre cliente, servidor, regras de jogo e contratos de comunicação.
+
+Não duplique lógica de gameplay no cliente.
+
+---
+
+# 4. HISTÓRIA E UNIVERSO
+
+Crie um universo original.
+
+Deadwood é uma pequena cidade fictícia do Velho Oeste.
+
+Sua prosperidade surgiu através da mineração, da ferrovia e do comércio.
+
+Com o tempo, assaltos, desaparecimentos, corrupção e disputas territoriais transformaram o local em um território de desconfiança.
+
+A cidade possui habitantes de diferentes origens e interesses.
+
+Cada partida representa uma nova história dentro desse universo.
+
+A narrativa não deve exigir uma campanha linear.
+
+Desenvolva personagens com personalidades, histórias e descrições próprias, mas sem associar visualmente sua aparência à função secreta.
+
+Um criminoso pode parecer um médico. Um xerife pode parecer um bandido.
+
+O jogo deve misturar:
+
+- Humor.
+- Mistério.
+- Suspense.
+- Traição.
+- Faroeste clássico.
+- Violência estilizada e não gráfica.
+
+---
+
+# 5. MAPA PRINCIPAL
+
+Desenvolva uma cidade isométrica completa, explorável e funcional.
+
+A cidade deve conter os seguintes estabelecimentos:
+
+1. Saloon.
+2. Delegacia.
+3. Banco.
+4. Hotel.
+5. Clínica médica.
+6. Igreja.
+7. Armazém.
+8. Ferreiro.
+9. Cemitério.
+10. Estação ferroviária.
+11. Praça central.
+12. Residências.
+13. Becos e passagens alternativas.
+
+## Requisitos ambientais
+
+- Construções com interiores acessíveis.
+- Portas interativas.
+- Janelas interativas.
+- Caminhos alternativos.
+- Cercas.
+- Carroças.
+- Vegetação.
+- Iluminação.
+- Objetos interativos.
+- Elementos decorativos.
+- Colisões.
+- Áreas de navegação.
+
+O mapa deve possuir uma organização espacial coerente.
+
+Não crie edifícios meramente decorativos quando eles estiverem indicados como estabelecimentos funcionais.
+
+## Saloon
+
+Deve possuir:
+
+- Balcão do bartender.
+- Mesas.
+- Cadeiras.
+- Escada.
+- Segundo andar.
+- Quartos privados.
+- Porta dos fundos.
+- Banheiro.
+- Depósito.
+
+## Delegacia
+
+Deve possuir:
+
+- Mesa do xerife.
+- Celas.
+- Arquivo policial.
+- Quadro de procurados.
+- Sala de interrogatório.
+- Entrada principal.
+
+## Banco
+
+Deve possuir:
+
+- Balcão.
+- Cofre.
+- Escritório.
+- Área de atendimento.
+- Documentos.
+- Entrada lateral.
+
+## Hotel
+
+Deve possuir:
+
+- Recepção.
+- Corredores.
+- Quartos.
+- Escadas.
+- Varandas.
+- Entradas alternativas.
+
+## Clínica
+
+Deve possuir:
+
+- Recepção.
+- Sala de atendimento.
+- Farmácia.
+- Macas.
+- Armários.
+- Documentos médicos.
+
+Cada estabelecimento precisa possuir interações próprias.
+
+Construa o mapa com tiles, camadas, colisões e objetos independentes.
+
+Utilize Tiled ou um editor de mapas compatível, quando adequado.
+
+---
+
+# 6. CICLO DE GAMEPLAY
+
+Implemente o sistema de fases como uma máquina de estados controlada pelo servidor.
+
+Estados:
+
+- LOBBY.
+- PREPARATION.
+- DAY.
+- NIGHT.
+- DAWN.
+- DISCUSSION.
+- VOTING.
+- RESOLUTION.
+- FINISHED.
+
+## Preparação
+
+Duração padrão: 30–45 segundos.
+
+- Distribuir funções.
+- Distribuir facções.
+- Entregar objetivos.
+- Apresentar informações privadas.
+- Exibir os controles.
+
+## Dia
+
+Duração padrão: 3–4 minutos.
+
+Todos podem:
+
+- Andar livremente.
+- Conversar.
+- Investigar.
+- Visitar estabelecimentos.
+- Encontrar outros jogadores.
+- Realizar atividades públicas.
+- Criar álibis.
+- Observar movimentações.
+- Procurar evidências.
+
+## Noite
+
+Duração padrão: 1min30–2min30.
+
+Todos continuam se movimentando.
+
+Os jogadores executam ações secretas fisicamente.
+
+Não teletransporte jogadores automaticamente para suas residências.
+
+Não congele os personagens.
+
+Não revele automaticamente a função de ninguém pela movimentação.
+
+Algumas habilidades podem funcionar remotamente, mas as ações físicas devem exigir deslocamento quando fizer sentido.
+
+## Amanhecer
+
+Duração padrão: 30–45 segundos.
+
+O servidor processa os acontecimentos da noite.
+
+Revele informações públicas:
+
+- Mortes.
+- Corpos encontrados.
+- Objetos desaparecidos.
+- Disparos ouvidos.
+- Evidências descobertas.
+- Eventos especiais.
+
+Não revele automaticamente todos os detalhes.
+
+## Discussão e votação
+
+Duração padrão: 2–3 minutos.
+
+Os jogadores se reúnem na praça ou no saloon.
+
+Implementar:
+
+- Discussão.
+- Acusação formal.
+- Defesa.
+- Votação.
+- Abstenção.
+- Empate.
+- Condenação.
+- Últimas palavras.
+
+A votação deve ser configurável como pública ou secreta.
+
+---
+
+# 7. FACÇÕES E FUNÇÕES
+
+Crie um sistema de funções orientado a dados.
+
+As funções não devem ser implementadas como condições espalhadas por todo o código.
+
+Cada função deve definir:
+
+- ID.
+- Nome.
+- Descrição.
+- Facção.
+- Habilidade.
+- Cooldown.
+- Restrições.
+- Alvos permitidos.
+- Condições de vitória.
+- Informações privadas.
+- Animações e efeitos.
+- Possibilidade de ação noturna.
+- Prioridade de resolução.
+
+## FACÇÃO DA CIDADE
+
+Objetivo: eliminar ou identificar todos os criminosos.
+
+Funções:
+
+### Xerife
+Investiga um jogador durante a noite.
+
+Recebe informações sobre comportamento suspeito, mas não necessariamente a identidade exata.
+
+### Delegado
+Pode deter temporariamente um jogador.
+
+A detenção deve impedir determinadas ações e possuir contrajogadas.
+
+### Médico
+Protege um jogador contra uma tentativa de assassinato.
+
+### Detetive
+Investiga cenas de crime e descobre evidências adicionais.
+
+### Coveiro
+Examina corpos e descobre informações sobre jogadores mortos.
+
+### Vigia
+Escolhe um estabelecimento e observa entradas e saídas.
+
+### Caçador
+Consegue rastrear pegadas e movimentações.
+
+### Bartender
+Recebe rumores sobre jogadores que frequentaram determinado estabelecimento.
+
+### Padre
+Pode proteger alguém de determinadas habilidades de manipulação.
+
+### Carteiro
+Transporta mensagens anônimas entre jogadores.
+
+## FACÇÃO DOS FORA DA LEI
+
+Objetivo: dominar a cidade, eliminar seus habitantes e alcançar a condição de vitória da gangue.
+
+Funções:
+
+### Bandido
+Pode assassinar um jogador durante a noite.
+
+### Falsificador
+Pode adulterar uma evidência.
+
+### Ladrão
+Pode roubar objetos ou documentos.
+
+### Espião
+Consegue acompanhar secretamente um alvo.
+
+### Envenenador
+Aplica uma condição que pode provocar morte posteriormente.
+
+### Pistoleiro
+Possui um ataque especial com restrições de uso.
+
+### Contrabandista
+Transporta objetos e esconde evidências.
+
+Os membros da gangue devem conhecer seus aliados, salvo quando uma variante especial estiver habilitada.
+
+## FACÇÃO DOS NEUTROS
+
+Objetivo: alcançar condições individuais de vitória.
+
+### Apostador
+Precisa sobreviver até o encerramento.
+
+### Pistoleiro de aluguel
+Precisa eliminar um alvo secreto.
+
+### Caçador de recompensas
+Precisa capturar ou identificar seu alvo.
+
+### Vigarista
+Precisa fazer dois jogadores votarem em um alvo indicado.
+
+### Sobrevivente
+Precisa permanecer vivo por uma quantidade específica de rodadas.
+
+### Coveiro clandestino
+Precisa recuperar determinados objetos de jogadores mortos.
+
+Os objetivos devem ser individuais e verificáveis pelo servidor.
+
+## DISTRIBUIÇÃO
+
+Utilize inicialmente esta composição:
+
+| Jogadores | Cidade | Gangue | Neutros |
+| 4 | 2 | 1 | 1 |
+| 5 | 3 | 1 | 1 |
+| 6 | 3 | 2 | 1 |
+| 7 | 4 | 2 | 1 |
+| 8 | 4 | 2 | 2 |
+| 9 | 5 | 2 | 2 |
+| 10 | 6 | 2 | 2 |
+| 11 | 6 | 3 | 2 |
+| 12 | 7 | 3 | 2 |
+
+Permita ajustes pelo anfitrião.
+
+A distribuição deve selecionar funções aleatoriamente dentro das categorias habilitadas.
+
+Não permita composições impossíveis ou condições de vitória incompatíveis.
+
+---
+
+# 8. MOVIMENTAÇÃO ISOMÉTRICA
+
+A movimentação é um dos sistemas mais importantes do projeto.
+
+O personagem deve parecer caminhar por uma cidade real.
+
+## Controles
+
+- WASD: movimentação.
+- Mouse: câmera e seleção.
+- Clique esquerdo: interagir.
+- E: interação contextual.
+- Tab: informações da partida.
+- M: mapa.
+- C: chat.
+- Esc: configurações.
+
+## Requisitos
+
+- Navegação por caminhos.
+- Colisão com edifícios.
+- Colisão com objetos.
+- Bloqueio de paredes.
+- Animações direcionais.
+- Interpolação.
+- Predição local.
+- Correção de posição.
+- Sincronização multiplayer.
+- Controle de velocidade.
+- Áreas de interação.
+
+Não permita atravessar paredes ou objetos.
+
+Utilize um sistema de navegação adequado para mapas isométricos.
+
+## Câmera
+
+- Perspectiva isométrica.
+- Acompanhamento suave do personagem.
+- Zoom configurável.
+- Limites da cidade.
+- Evitar mostrar áreas fora do mapa.
+- Manter personagens importantes visíveis.
+
+## Visibilidade
+
+Implemente três sistemas:
+
+1. Visão normal.
+2. Visão limitada durante a noite.
+3. Visão especial por habilidades.
+
+Durante a noite, a iluminação deve afetar a visibilidade.
+
+Personagens distantes podem aparecer como silhuetas.
+
+Determinadas funções podem observar áreas específicas.
+
+A visão deve ser calculada pelo servidor quando envolver informações secretas.
+
+---
+
+# 9. SISTEMA DE ÁLIBIS E RASTROS
+
+Este é um dos principais diferenciais de DEADWOOD.
+
+O servidor deve registrar acontecimentos relevantes.
+
+Exemplos:
+
+- Entrada em estabelecimentos.
+- Saída de estabelecimentos.
+- Interações.
+- Visitas.
+- Presença em áreas.
+- Utilização de habilidades.
+- Encontros.
+- Acontecimentos noturnos.
+
+Esses dados alimentarão o sistema de investigação.
+
+## Pegadas
+
+Cada jogador pode deixar rastros temporários.
+
+Variáveis:
+
+- Tipo de terreno.
+- Condição climática.
+- Tempo transcorrido.
+- Calçado.
+- Habilidades especiais.
+
+Os rastros devem desaparecer gradualmente.
+
+O caçador deve conseguir interpretá-los melhor.
+
+O falsificador poderá adulterar evidências específicas.
+
+Não permita que rastros sejam uma fonte infalível de identidade.
+
+## Testemunhas
+
+Jogadores próximos podem perceber:
+
+- Silhuetas.
+- Portas abertas.
+- Personagens entrando em estabelecimentos.
+- Disparos.
+- Interações.
+- Objetos sendo carregados.
+
+As testemunhas recebem informações diferentes conforme distância, iluminação, obstáculos e habilidades.
+
+## Sistema de confiabilidade
+
+Cada evidência deve possuir:
+
+- ID.
+- Tipo.
+- Origem.
+- Horário.
+- Local.
+- Confiabilidade.
+- Possibilidade de adulteração.
+- Jogadores que tiveram acesso.
+
+---
+
+# 10. ASSASSINATOS E MORTE
+
+O jogo não é um shooter.
+
+Assassinatos são habilidades sociais controladas pelo servidor.
+
+Para executar um ataque:
+
+1. O jogador precisa possuir a habilidade.
+2. A habilidade deve estar disponível.
+3. O alvo deve atender aos requisitos.
+4. O servidor valida a ação.
+5. O servidor resolve proteções e demais interações.
+6. O resultado é registrado.
+7. A vítima recebe a animação apropriada.
+
+Não permita que o cliente determine o resultado de um ataque.
+
+## Corpos
+
+- Permanecem no cenário.
+- Podem ser encontrados.
+- Podem ser investigados.
+- Podem ser removidos por habilidades específicas.
+- Geram evidências.
+
+## Morte
+
+Quando um jogador morre:
+
+- Perde o controle normal do personagem.
+- Pode acompanhar a partida.
+- Pode acessar chat de mortos.
+- Não pode transmitir informações secretas aos vivos.
+- Pode ter sua função revelada conforme as regras da partida.
+
+Crie um modo fantasma opcional.
+
+Os fantasmas podem explorar o mapa em uma camada espiritual, invisíveis aos vivos, sem interagir com os acontecimentos.
+
+---
+
+# 11. SISTEMA DE JULGAMENTO
+
+Crie um sistema visual de reunião no saloon ou na praça.
+
+Fluxo:
+
+1. Iniciar julgamento.
+2. Reunir jogadores vivos.
+3. Abrir discussão.
+4. Permitir acusações.
+5. Permitir defesa.
+6. Abrir votação.
+7. Contabilizar votos.
+8. Resolver empate.
+9. Executar condenação.
+10. Exibir resultado.
+
+As configurações devem permitir:
+
+- Votação aberta.
+- Votação secreta.
+- Abstenção.
+- Maioria absoluta.
+- Limite de acusações.
+- Julgamento obrigatório ou opcional.
+- Revelação da função.
+- Últimas palavras.
+
+Não permita que jogadores mortos votem.
+
+---
+
+# 12. EVENTOS ALEATÓRIOS
+
+Implemente um sistema modular de eventos.
+
+Eventos iniciais:
+
+### Tempestade de areia
+Reduz visibilidade e altera rastreamentos.
+
+### Apagão
+Desativa iluminação de determinadas áreas.
+
+### Assalto ao banco
+Cria um evento público com evidências e oportunidades.
+
+### Chegada do trem
+Adiciona objetos e acontecimentos na estação.
+
+### Procurados
+Gera uma missão especial e uma recompensa.
+
+Os eventos devem possuir:
+
+- Probabilidade.
+- Duração.
+- Regras.
+- Efeitos no mapa.
+- Mensagens.
+- Condições de ativação.
+- Resolução.
+
+O anfitrião deve poder ativar, desativar e ajustar frequência.
+
+---
+
+# 13. MODOS DE JOGO
+
+Implementar inicialmente:
+
+1. História da Cidade.
+2. Caçada.
+3. Caos no Oeste.
+4. Personalizado.
+
+História da Cidade será o modo padrão.
+
+Caçada dará destaque aos objetivos de captura e recompensa.
+
+Caos no Oeste terá eventos frequentes e combinações incomuns de funções.
+
+Personalizado permitirá configurar todos os parâmetros disponíveis.
+
+Não priorize modos secundários antes de finalizar o modo principal.
+
+---
+
+# 14. LOBBY E MULTIPLAYER
+
+Crie um sistema completo de salas.
+
+Cada sala possui:
+
+- ID.
+- Código.
+- Nome.
+- Host.
+- Senha opcional.
+- Capacidade.
+- Participantes.
+- Configurações.
+- Estado.
+- Data de criação.
+
+## Fluxo
+
+1. Login.
+2. Acesso ao Deadwood.
+3. Criar sala ou inserir código.
+4. Entrar no lobby.
+5. Escolher personagem cosmético.
+6. Aguardar jogadores.
+7. Configurar regras.
+8. Iniciar partida.
+
+O host pode:
+
+- Alterar configurações.
+- Iniciar partida.
+- Expulsar participantes antes do início.
+- Transferir liderança.
+- Encerrar sala.
+
+## Reconexão
+
+Se um jogador perder conexão:
+
+- Manter seu personagem.
+- Preservar sua função.
+- Preservar seu estado.
+- Permitir retorno dentro de um prazo configurável.
+- Sincronizar o estado atualizado ao reconectar.
+
+Não revele informações secretas durante a reconexão.
+
+---
+
+# 15. PERSONALIZAÇÃO E PROGRESSÃO
+
+Crie progressão cosmética.
+
+Moeda: Dólares de Deadwood.
+
+Os jogadores recebem recompensas por:
+
+- Participar.
+- Vencer.
+- Completar objetivos.
+- Cumprir desafios.
+- Descobrir criminosos.
+- Executar habilidades corretamente.
+
+## Loja
+
+- Chapéus.
+- Camisas.
+- Casacos.
+- Calças.
+- Botas.
+- Bandanas.
+- Óculos.
+- Acessórios.
+- Gestos.
+- Animações de vitória.
+- Efeitos visuais.
+- Cavalos decorativos.
+
+Nenhum cosmético pode oferecer vantagens competitivas ou revelar funções.
+
+## Perfil
+
+- Nível.
+- Experiência.
+- Vitórias.
+- Derrotas.
+- Partidas jogadas.
+- Estatísticas por função.
+- Estatísticas por facção.
+- Conquistas.
+- Histórico.
+- Cosméticos.
+
+---
+
+# 16. DIREÇÃO DE ARTE
+
+O estilo deve ser cartoon 3D estilizado, com acabamento profissional.
+
+Referências estéticas: jogos de animação estilizada, cenários western coloridos e personagens expressivos.
+
+Não copiar personagens, mapas ou assets de jogos existentes.
+
+## Personagens
+
+- Cabeças levemente exageradas.
+- Silhuetas distintas.
+- Corpos compactos.
+- Roupas de faroeste.
+- Chapéus.
+- Botas.
+- Acessórios.
+- Expressões faciais.
+
+Criar variedade de idade, aparência e vestuário sem utilizar aparência como indicador de função.
+
+## Animações
+
+Criar:
+
+- Idle.
+- Walk.
+- Run.
+- Interact.
+- Open door.
+- Sit.
+- Talk.
+- Inspect.
+- Carry.
+- Hit.
+- Death.
+- Vote.
+- Celebrate.
+- Suspicious.
+
+As animações devem possuir transições suaves e orientações direcionais.
+
+## Cenários
+
+Materiais:
+
+- Madeira.
+- Pedra.
+- Terra.
+- Metal.
+- Couro.
+- Vidro.
+- Tecidos.
+- Vegetação.
+
+Utilize texturas estilizadas, sombras suaves, iluminação e detalhes ambientais.
+
+## Paleta
+
+- Areia: #C58B55.
+- Madeira: #8A583B.
+- Ouro: #D4AD71.
+- Verde sálvia: #71836B.
+- Azul: #6C7F9B.
+- Carvão: #29231F.
+- Couro: #563A2C.
+- Latão: #B88B4A.
+- Papel: #E8D8B8.
+- Vinho: #8D3832.
+
+Dia: cores quentes.
+
+Noite: azuis, violetas e luzes localizadas.
+
+Interface: papel envelhecido, couro, madeira e metal.
+
+A interface precisa ser legível e moderna. Não sacrificar usabilidade em nome da estética western.
+
+---
+
+# 17. ÁUDIO
+
+Criar identidade sonora própria.
+
+Trilha:
+
+- Banjo.
+- Violão.
+- Harmônica.
+- Violino.
+- Contrabaixo.
+- Percussão discreta.
+
+Dia: descontraído.
+
+Noite: misterioso.
+
+Julgamento: suspense.
+
+Vitória: tema específico da facção.
+
+Efeitos:
+
+- Passos por terreno.
+- Portas.
+- Janelas.
+- Interações.
+- Disparos distantes.
+- Descoberta de evidências.
+- Sino da cidade.
+- Sons ambientais.
+- Eventos.
+
+Implementar áudio espacial.
+
+O volume deve variar com a distância.
+
+Paredes e edifícios devem reduzir sons.
+
+Conversas por proximidade podem ser implementadas com WebRTC em uma etapa posterior.
+
+---
+
+# 18. INTERFACE
+
+Criar uma experiência profissional.
+
+Telas:
+
+1. Menu inicial.
+2. Login.
+3. Lista de salas.
+4. Criar sala.
+5. Lobby.
+6. Personalização.
+7. Distribuição de função.
+8. Gameplay.
+9. Habilidades.
+10. Inventário.
+11. Evidências.
+12. Julgamento.
+13. Resultado.
+14. Perfil.
+15. Loja.
+16. Estatísticas.
+17. Configurações.
+
+## HUD
+
+Elementos:
+
+- Fase atual.
+- Temporizador.
+- Minimapa.
+- Jogadores vivos.
+- Chat.
+- Notificações.
+- Interação contextual.
+- Informações privadas da função.
+- Objetivos.
+
+Não sobrecarregar a tela.
+
+O mapa deve ser o protagonista.
+
+Utilizar transições, animações discretas, efeitos de hover, feedback visual e sonoro.
+
+---
+
+# 19. BACKEND E ORGANIZAÇÃO DOS MÓDULOS
+
+Organize o NestJS em módulos independentes.
+
+```text
+src/
+├── auth/
+├── accounts/
+├── players/
+├── cosmetics/
+├── inventory/
+├── progression/
+├── statistics/
+├── achievements/
+├── matchmaking/
+├── rooms/
+├── game/
+│   ├── engine/
+│   ├── phases/
+│   ├── movement/
+│   ├── collision/
+│   ├── visibility/
+│   ├── roles/
+│   ├── abilities/
+│   ├── factions/
+│   ├── evidence/
+│   ├── investigation/
+│   ├── voting/
+│   ├── events/
+│   └── victory/
+├── websocket/
+├── persistence/
+└── common/
+```
+
+## Servidor autoritativo
+
+O servidor é a fonte única da verdade.
+
+Deve validar:
+
+- Movimento.
+- Colisão.
+- Interações.
+- Habilidades.
+- Assassinatos.
+- Proteções.
+- Investigações.
+- Evidências.
+- Votos.
+- Condições de vitória.
+
+O cliente envia intenções.
+
+O servidor valida, executa e transmite resultados.
+
+Nunca envie todas as funções secretas para o cliente.
+
+Nunca dependa de verificações de interface para proteger informações.
+
+## Comunicação
+
+Implemente eventos WebSocket:
+
+- player:move
+- player:state
+- player:interact
+- game:phase
+- game:notification
+- ability:use
+- evidence:found
+- vote:cast
+- game:result
+- room:join
+- room:leave
+- player:reconnect
+
+Utilize DTOs, validação de payloads, identificadores de sequência e proteção contra comandos duplicados.
+
+Aplique controle de frequência aos eventos.
+
+---
+
+# 20. BANCO DE DADOS
+
+Utilize PostgreSQL e Prisma.
+
+Modelos necessários:
+
+- User.
+- PlayerProfile.
+- Match.
+- MatchPlayer.
+- Role.
+- MatchRole.
+- Faction.
+- GameEvent.
+- Evidence.
+- PlayerInventory.
+- Cosmetic.
+- Achievement.
+- MatchStatistics.
+- PlayerStatistics.
+
+Crie migrations.
+
+Implemente índices.
+
+Utilize relacionamentos consistentes.
+
+Dados temporários da partida podem ficar em memória e Redis.
+
+O histórico e as estatísticas devem ser persistidos no PostgreSQL.
+
+Informações secretas devem possuir acesso restrito.
+
+Não persista desnecessariamente cada atualização de posição no banco.
+
+---
+
+# 21. PERFORMANCE E REDE
+
+Objetivo:
+
+- Simulação autoritativa de 15–20 ticks por segundo.
+- Renderização de até 60 FPS.
+- Interpolação.
+- Predição local.
+- Correção de posição.
+- Atualização por área de interesse.
+- Compressão de payloads quando necessário.
+- Reconexão.
+- Isolamento de partidas.
+
+Cada sala precisa funcionar independentemente.
+
+Não transmitir informações irrelevantes para todos os jogadores.
+
+Não sincronizar dados secretos com jogadores não autorizados.
+
+Realizar testes com 12 jogadores simultâneos.
+
+---
+
+# 22. SEGURANÇA
+
+Implementar:
+
+- Autenticação.
+- Autorização.
+- Validação de eventos.
+- Rate limiting.
+- Proteção contra replay.
+- Controle de sessões.
+- Proteção de informações secretas.
+- Validação de movimento.
+- Controle de espectadores.
+- Auditoria.
+- Logs.
+- Proteção contra manipulação de votos.
+- Reconexão segura.
+
+O servidor deve registrar os acontecimentos relevantes de cada partida para permitir auditoria.
+
+---
+
+# 23. INTEGRAÇÃO COM MASELCORP
+
+O jogo deve funcionar como aplicação independente, mas integrada à plataforma de jogos da MaselCorp.
+
+Domínio previsto:
+
+deadwood.maselcorp.com.br
+
+Preparar integração com:
+
+- Autenticação da plataforma.
+- Perfil.
+- Identidade do jogador.
+- Estatísticas.
+- Amigos, caso disponíveis na plataforma.
+- Convites.
+- Salas privadas.
+- Cosméticos.
+- Progressão.
+
+Não acople todo o sistema à plataforma externa.
+
+Criar uma camada de integração isolada, com autenticação segura e contratos documentados.
+
+O jogo precisa continuar funcionando em ambiente de desenvolvimento independente.
+
+---
+
+# 24. ROADMAP OBRIGATÓRIO DE IMPLEMENTAÇÃO
+
+Não tente construir todas as funcionalidades simultaneamente.
+
+Execute as etapas em ordem.
+
+## ETAPA 1 — Fundação
+
+- Inspecionar ambiente.
+- Criar monorepo.
+- Configurar TypeScript.
+- Configurar cliente.
+- Configurar servidor.
+- Configurar banco.
+- Configurar Redis.
+- Configurar Docker.
+- Criar documentação.
+- Criar health checks.
+
+Resultado: infraestrutura funcional.
+
+## ETAPA 2 — Mundo e movimentação
+
+- Construir mapa inicial.
+- Criar personagem provisório.
+- Implementar câmera isométrica.
+- Implementar movimentação.
+- Implementar colisões.
+- Implementar portas.
+- Implementar interiores.
+- Implementar interações.
+
+Resultado: personagem explorando a cidade.
+
+## ETAPA 3 — Multiplayer
+
+- Criar salas.
+- Entrada por código.
+- Lobby.
+- Sincronização.
+- Movimento compartilhado.
+- Reconexão.
+- Desconexão.
+- Servidor autoritativo.
+
+Resultado: até 12 jogadores explorando simultaneamente.
+
+## ETAPA 4 — Game Core
+
+- Máquina de estados.
+- Dia e noite.
+- Distribuição de funções.
+- Facções.
+- Habilidades.
+- Assassinatos.
+- Proteções.
+- Morte.
+- Vitória.
+
+Resultado: partida básica completa.
+
+## ETAPA 5 — Investigação
+
+- Evidências.
+- Rastros.
+- Testemunhas.
+- Álibis.
+- Corpos.
+- Detetive.
+- Xerife.
+- Falsificador.
+
+Resultado: dedução social funcional.
+
+## ETAPA 6 — Julgamento
+
+- Reunião.
+- Discussão.
+- Acusação.
+- Defesa.
+- Votação.
+- Condenação.
+- Resultado.
+
+Resultado: ciclo completo de gameplay.
+
+## ETAPA 7 — Conteúdo
+
+- Mais funções.
+- Eventos.
+- Estabelecimentos.
+- Personalização.
+- Progressão.
+- Desafios.
+- Loja.
+- Estatísticas.
+
+Resultado: versão de conteúdo ampliado.
+
+## ETAPA 8 — Arte e áudio
+
+- Personagens finais.
+- Animações.
+- Cenários finais.
+- Iluminação.
+- Sons.
+- Música.
+- Interface final.
+
+Resultado: identidade visual completa.
+
+## ETAPA 9 — Testes e publicação
+
+- Testes multiplayer.
+- Testes de carga.
+- Testes de reconexão.
+- Testes de segurança.
+- Balanceamento.
+- Otimização.
+- Documentação de deploy.
+- Publicação.
+
+Resultado: versão pronta para disponibilização.
+
+---
+
+# 25. REGRAS DE QUALIDADE DE DESENVOLVIMENTO
+
+Estas instruções são obrigatórias.
+
+1. Não entregar apenas protótipos visuais.
+2. Não criar botões sem funcionalidade.
+3. Não simular multiplayer com jogadores falsos como substituto do multiplayer real.
+4. Não deixar funções secretas acessíveis pelo cliente.
+5. Não duplicar lógica entre cliente e servidor.
+6. Não utilizar dados estáticos quando uma funcionalidade real for necessária.
+7. Não ignorar reconexão.
+8. Não ignorar validação.
+9. Não deixar sistemas críticos sem testes.
+10. Não criar dependências desnecessárias.
+11. Manter código modular.
+12. Utilizar tipagem rigorosa.
+13. Documentar contratos de comunicação.
+14. Documentar decisões arquiteturais.
+15. Implementar tratamento de erros.
+16. Utilizar variáveis de ambiente.
+17. Não colocar credenciais no código.
+18. Não comprometer o desempenho para adicionar efeitos visuais.
+19. Priorizar a experiência jogável.
+20. Não declarar funcionalidades prontas sem testá-las.
+
+Se algum asset final não estiver disponível, crie um placeholder visual de qualidade e mantenha a arquitetura preparada para substituição.
+
+Nunca apresente um placeholder como arte final.
+
+---
+
+# 26. CRITÉRIOS DE ACEITAÇÃO
+
+A primeira versão jogável será considerada funcional quando:
+
+- Até 12 pessoas conseguirem entrar na mesma sala.
+- Todos conseguirem controlar seus personagens.
+- Os movimentos estiverem sincronizados.
+- Colisões funcionarem.
+- Portas e estabelecimentos puderem ser utilizados.
+- O servidor controlar as fases.
+- As funções forem distribuídas secretamente.
+- As habilidades funcionarem.
+- Assassinatos e proteções forem validados.
+- Corpos puderem ser encontrados.
+- Evidências forem geradas.
+- O julgamento funcionar.
+- Votos forem contabilizados corretamente.
+- As condições de vitória forem verificadas.
+- Jogadores puderem reconectar.
+- O histórico da partida puder ser persistido.
+
+Crie testes unitários para as regras e testes de integração para os fluxos multiplayer.
+
+---
+
+# 27. PRIMEIRA TAREFA DO AGENTE
+
+Antes de começar a implementação, faça uma análise técnica do projeto e produza:
+
+1. Arquitetura definitiva.
+2. Estrutura de diretórios.
+3. Dependências necessárias.
+4. Modelo inicial do banco.
+5. Contratos WebSocket.
+6. Máquina de estados.
+7. Planejamento de assets.
+8. Plano de implementação.
+9. Critérios de testes.
+10. Estratégia de execução local e deploy.
+
+Depois disso, comece imediatamente a ETAPA 1.
+
+Não fique apenas apresentando planejamento.
+
+Implemente os arquivos, instale as dependências, configure os serviços, execute os testes e avance progressivamente.
+
+Ao concluir cada etapa:
+
+- Informe o que foi implementado.
+- Informe quais arquivos foram criados ou alterados.
+- Informe os testes executados.
+- Informe os resultados.
+- Informe o que ainda está pendente.
+- Avance para a próxima etapa quando os critérios de aceitação forem atendidos.
+
+Se houver limitações técnicas, identifique-as e proponha a alternativa mais adequada sem abandonar as funcionalidades essenciais.
+
+# RESULTADO FINAL ESPERADO
+
+Entregar DEADWOOD como um jogo multiplayer completo, visualmente profissional, com cidade isométrica explorável, personagens animados, movimentação livre durante dia e noite, funções secretas, facções, investigação, assassinatos, rastros, álibis, votação, eventos, progressão, personalização e partidas de até 12 jogadores.
+
+O jogo deve possuir identidade visual própria e integração com a plataforma MaselCorp.
+
+**A prioridade é criar uma experiência social memorável, divertida, imprevisível e tecnicamente sólida.**
+
+Não construa apenas um jogo que pareça Deadwood.
+
+Construa um jogo que realmente seja Deadwood.
+
+Recomendações importantes antes de executar
+Eu faria três escolhas adicionais durante a implementação:
+1. Começaria com Phaser 3 e mundo isométrico 2D, não Unity ou Unreal. Para um jogo de navegador com salas de 12 jogadores, é uma abordagem mais econômica e compatível com sua infraestrutura atual.
+2. Usaria assets provisórios desde o primeiro dia, mas com proporções, cores e animações consistentes. Não deixaria a IA substituir o desenvolvimento funcional por telas bonitas.
+3. Construiria primeiro uma partida completa com seis funções, antes de implementar todas as funções previstas no documento.
+Uma recomendação extra
+Crie uma pasta /docs com documentos separados para:
+- GAME_DESIGN.md
+- TECHNICAL_ARCHITECTURE.md
+- GAME_RULES.md
+- ROLES_AND_ABILITIES.md
+- NETWORK_PROTOCOL.md
+- DATABASE_SCHEMA.md
+- ART_DIRECTION.md
+- IMPLEMENTATION_ROADMAP.md
+Isso ajudará o agente a manter consistência durante o desenvolvimento de um projeto grande.
+
+Minha sugestão: use o prompt mestre como instrução inicial do projeto e peça ao agente para manter esses documentos atualizados conforme implementar cada sistema. Assim você terá uma base muito mais sustentável para evoluir Deadwood e adicionar novos conteúdos futuramente.

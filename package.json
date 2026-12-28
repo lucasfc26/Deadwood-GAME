@@ -1,0 +1,25 @@
+{
+  "name": "deadwood",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.22.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build:packages": "tsc -b packages/shared packages/protocol packages/game-data packages/game-core",
+    "build": "pnpm build:packages && pnpm -r --parallel --filter \"./apps/*\" run build",
+    "dev": "pnpm build:packages && node tools/dev.mjs",
+    "test": "vitest run",
+    "docker:up": "docker compose up -d postgres redis",
+    "docker:down": "docker compose down",
+    "db:migrate": "pnpm --filter @deadwood/server run prisma:migrate",
+    "db:generate": "pnpm --filter @deadwood/server run prisma:generate",
+    "bots": "node tools/bots/bots.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "socket.io-client": "^4.8.4",
+    "typescript": "^6.0.2",
+    "vite": "^8.0.0",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,142 @@
+import { vectorFromFacing } from '@deadwood/shared';
+import { useEffect, useRef } from 'react';
+import { t } from '../../i18n';
+import { useMatch, useSettings, useUi } from '../../state';
+import { seatOf } from '../colors';
+import type { MinimapData, TownView } from '../gameClient';
+import { IconButton, Modal, useSignal } from '../kit';
+import { useServices } from '../services';
+import { drawSurvey } from '../truth/survey';
+import { drawLabel, drawToken, fitTown, project, sizeCanvas } from './mapDraw';
+
+const RADIUS_TILES = 15;
+
+function paintMinimap(el: HTMLCanvasElement, town: TownView, data: MinimapData): void {
+  const s = sizeCanvas(el);
+  if (!s) return;
+  const { g, w, h } = s;
+  const { players } = useMatch.getState();
+  const safe = useSettings.getState().safeColors;
+  const k = Math.min(w, h) / 2 / RADIUS_TILES;
+  g.clearRect(0, 0, w, h);
+  g.save();
+  g.translate(w / 2, h / 2);
+  g.rotate(Math.PI / 4); // screen-up in the game is up here too
+  g.scale(k, k);
+  g.translate(-data.you.x, -data.you.y);
+  g.drawImage(town.art.minimap, 0, 0, town.map.width, town.map.height);
+  g.restore();
+  const at = (x: number, y: number) => {
+    const dx = (x - data.you.x) * k;
+    const dy = (y - data.you.y) * k;
+    return { x: w / 2 + (dx - dy) * Math.SQRT1_2, y: h / 2 + (dx + dy) * Math.SQRT1_2 };
+  };
+  for (const o of data.others) {
+    const p = at(o.x, o.y);
+    if (o.silhouette) {
+      g.beginPath(); g.arc(p.x, p.y, 4.5, 0, 7); g.fillStyle = '#1d1511cc'; g.fill(); g.strokeStyle = '#e8d8b899'; g.lineWidth = 1.2; g.stroke();
+      continue;
+    }
+    const seat = seatOf(players, o.id, safe);
+    drawToken(g, p.x, p.y, 7.5, seat?.color ?? '#cbb48a', seat?.index ?? 0);
+  }
+  const v = vectorFromFacing(data.you.facing);
+  g.save();
+  g.translate(w / 2, h / 2);
+  g.rotate(Math.atan2(v.dx + v.dy, v.dx - v.dy));
+  g.beginPath(); g.moveTo(11, 0); g.lineTo(-7, -7); g.lineTo(-3.5, 0); g.lineTo(-7, 7); g.closePath();
+  g.fillStyle = '#fff4d6'; g.strokeStyle = '#8d3832'; g.lineWidth = 2.4; g.lineJoin = 'round'; g.stroke(); g.fill();
+  g.restore();
+}
+
+export function Minimap() {
+  const { game } = useServices();
+  const open = useSettings((s) => s.minimapOpen);
+  const update = useSettings((s) => s.update);
+  const place = useMatch((s) => s.place);
+  const toggle = useUi((s) => s.togglePanel);
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const draw = () => {
+      const town = game.town.value;
+      const data = game.minimap.value;
+      if (ref.current && town && data) paintMinimap(ref.current, town, data);
+    };
+    draw();
+    const offs = [game.minimap.subscribe(draw), game.town.subscribe(draw)];
+    return () => offs.forEach((f) => f());
+  }, [game, open]);
+  return (
+    <section className={`minimap ${open ? '' : 'is-closed'}`} aria-label={t('hud.minimap')}>
+      {open ? (
+        <button type="button" className="minimap-dial" onClick={() => toggle('map')} aria-label={t('hud.openMap')}>
+          <canvas ref={ref} />
+          <span className="minimap-n" aria-hidden>N</span>
+        </button>
+      ) : null}
+      <div className="place-plate">
+        <span className="place-name" role="status">{place ? <><small>{t('hud.youAreAt')}</small>{place.name}</> : t('hud.streets')}</span>
+        <IconButton icon={open ? 'up' : 'map'} label={t(open ? 'hud.hideMinimap' : 'hud.showMinimap')} tip="left" onClick={() => update({ minimapOpen: !open })} />
+      </div>
+    </section>
+  );
+}
+
+/** Whole town, with places, visible people and the evidence already in the notebook. */
+export function MapPanel({ onClose }: { onClose: () => void }) {
+  const { game } = useServices();
+  const town = useSignal(game.town);
+  const evidence = useMatch((s) => s.evidence);
+  const players = useMatch((s) => s.players);
+  const safe = useSettings((s) => s.safeColors);
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !town) return;
+    let sheet: HTMLCanvasElement | null = null;
+    const draw = () => {
+      const s = sizeCanvas(el);
+      if (!s) return;
+      const { g, w, h, dpr } = s;
+      const p = fitTown(town.map, w, h, 28);
+      g.clearRect(0, 0, w, h);
+      if (!sheet || sheet.width !== el.width || sheet.height !== el.height) {
+        sheet = document.createElement('canvas');
+        sheet.width = el.width;
+        sheet.height = el.height;
+        const sg = sheet.getContext('2d');
+        if (sg) drawSurvey(sg, town.map, { scale: p.scale * dpr, ox: p.ox * dpr, oy: p.oy * dpr }, true);
+      }
+      g.drawImage(sheet, 0, 0, w, h);
+      const size = Math.max(12, Math.min(20, w / 75));
+      for (const e of evidence) {
+        const c = project(p, e.x, e.y);
+        g.beginPath(); g.moveTo(c.x, c.y); g.arc(c.x, c.y - 13, 7, Math.PI * 0.8, Math.PI * 2.2); g.closePath();
+        g.fillStyle = '#8d3832'; g.fill(); g.strokeStyle = '#fff4d6'; g.lineWidth = 1.5; g.stroke();
+      }
+      const data = game.minimap.value;
+      if (!data) return;
+      for (const o of data.others) {
+        const c = project(p, o.x, o.y);
+        const seat = o.silhouette ? null : seatOf(players, o.id, safe);
+        if (seat) drawToken(g, c.x, c.y, 10, seat.color, seat.index);
+        else { g.beginPath(); g.arc(c.x, c.y, 6, 0, 7); g.fillStyle = '#1d1511cc'; g.fill(); }
+      }
+      const you = project(p, data.you.x, data.you.y);
+      g.beginPath(); g.arc(you.x, you.y, 9, 0, 7); g.fillStyle = '#fff4d6'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#8d3832'; g.stroke();
+      drawLabel(g, t('map.you'), you.x, you.y + 20, size * 0.9, '#8d3832');
+    };
+    draw();
+    const observer = new ResizeObserver(draw);
+    observer.observe(el);
+    const off = game.minimap.subscribe(draw);
+    return () => { observer.disconnect(); off(); };
+  }, [game, town, evidence, players, safe]);
+  return (
+    <Modal title={town?.map.lore.townName ?? t('map.title')} onClose={onClose} className="modal-xl map-modal">
+      <canvas ref={ref} className="map-canvas" role="img" aria-label={t('map.title')} />
+      <p className="map-legend"><span><i className="dot-you" />{t('map.you')}</span><span><i className="dot-pin" />{t('map.evidence')}</span><span><i className="dot-shape" />{t('map.shape')}</span><span className="grow" />{t('map.note')}</p>
+    </Modal>
+  );
+}

@@ -1,0 +1,6 @@
+# Same line endings everywhere: scripts and configs run inside Linux containers, even when checked out on Windows.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ttf binary
+pnpm-lock.yaml -diff
