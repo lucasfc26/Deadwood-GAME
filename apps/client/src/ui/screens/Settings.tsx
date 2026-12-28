@@ -31,13 +31,14 @@ export function SettingsPanel() {
         <div className="field"><span className="label">{t('cfg.motion')}</span>
           <Segmented<Settings['motion']> label={t('cfg.motion')} value={s.motion} onChange={(motion) => s.update({ motion })} options={(['auto', 'reduced', 'full'] as const).map((m) => ({ value: m, label: t(`cfg.motion.${m}`) }))} />
         </div>
+        <Toggle label={t('cfg.tips')} hint={t('cfg.tips.hint')} checked={s.tips} onChange={(tips) => s.update({ tips })} />
         <Toggle label={t('cfg.safeColors')} hint={t('cfg.safeColors.hint')} checked={s.safeColors} onChange={(safeColors) => s.update({ safeColors })} />
         <Toggle label={t('cfg.contrast')} hint={t('cfg.contrast.hint')} checked={s.highContrast} onChange={(highContrast) => s.update({ highContrast })} />
       </section>
       <section>
         <h2>{t('cfg.keys')}</h2>
         <dl className="keys">
-          {(['move', 'run', 'interact', 'abilities', 'chat', 'info', 'map', 'notebook', 'inventory', 'sheet', 'emote', 'esc'] as const).map((k) => (
+          {(['move', 'interact', 'abilities', 'chat', 'info', 'map', 'notebook', 'inventory', 'sheet', 'emote', 'esc'] as const).map((k) => (
             <div key={k}><dt>{t(`key.${k}`).split(' ').map((x) => <kbd key={x}>{x}</kbd>)}</dt><dd>{t(`key.${k}.desc`)}</dd></div>
           ))}
         </dl>

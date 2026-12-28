@@ -39,6 +39,7 @@ export function townToSvg(map: TownMap, level: Level = 0, scale = 14): string {
   if (level === 0) {
     for (const s of map.spawns) out.push(`<circle cx="${s.x}" cy="${s.y}" r=".25" fill="none" stroke="#00f" stroke-width=".1"/>`);
     for (const s of map.trial.seats) out.push(`<circle cx="${s.x}" cy="${s.y}" r=".28" fill="#fff" fill-opacity=".7"/>`);
+    for (const s of map.trial.cells) out.push(`<circle cx="${s.x}" cy="${s.y}" r=".28" fill="#fa0" fill-opacity=".8"/>`);
     out.push(`<circle cx="${map.trial.stand.x}" cy="${map.trial.stand.y}" r=".35" fill="#d00"/>`);
   }
   for (const b of map.buildings) {

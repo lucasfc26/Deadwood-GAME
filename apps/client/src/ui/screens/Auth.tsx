@@ -1,10 +1,10 @@
 import { GuestBody, LoginBody, RegisterBody, type AuthResponse } from '@deadwood/protocol';
 import type { Msg } from '@deadwood/shared';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { t, tError } from '../../i18n';
 import { toMsg } from '../../net';
 import { useRoom } from '../../state';
-import { accept } from '../account';
+import { accept, parkInvite } from '../account';
 import { Button, Segmented, TextField, useBusy } from '../kit';
 import { useServices } from '../services';
 
@@ -12,7 +12,33 @@ type Mode = 'guest' | 'login' | 'register';
 type FieldName = 'displayName' | 'username' | 'password';
 const FIELDS: Record<Mode, FieldName[]> = { guest: ['displayName'], login: ['username', 'password'], register: ['displayName', 'username', 'password'] };
 
+/** The server says who may enter: anybody, or only people who come from the store. */
 export function AuthCard() {
+  const { rest } = useServices();
+  const [storeUrl, setStoreUrl] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    let alive = true;
+    // Without an answer the form is still a fair guess: the server refuses what it must.
+    rest.entry().then((e) => e.storeUrl, () => null).then((url) => { if (alive) setStoreUrl(url); });
+    return () => { alive = false; };
+  }, [rest]);
+  if (storeUrl === undefined) return null;
+  return storeUrl ? <StoreCard url={storeUrl} /> : <AccountCard />;
+}
+
+function StoreCard({ url }: { url: string }) {
+  const invite = useRoom((s) => s.pendingInvite);
+  return (
+    <section className="paper menu-card auth" aria-label={t('auth.store.title')}>
+      <h2>{t('auth.store.title')}</h2>
+      {invite ? <p className="auth-invite">{t('auth.invite', { code: invite })}</p> : null}
+      <p>{t('auth.store.text')}</p>
+      <Button variant="primary" size="lg" onClick={() => { if (invite) parkInvite(invite); window.location.assign(url); }}>{t('auth.store.go')}</Button>
+    </section>
+  );
+}
+
+function AccountCard() {
   const services = useServices();
   const invite = useRoom((s) => s.pendingInvite);
   const [mode, setMode] = useState<Mode>('guest');

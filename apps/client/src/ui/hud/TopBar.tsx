@@ -53,7 +53,7 @@ function Heads() {
     <button type="button" className="heads-row" onClick={() => open('info')} aria-label={t('hud.alive', { n: alive, max: players.length })}>
       {players.map((p) => {
         const s = seat(p.id);
-        return <span key={p.id} className={`head ${p.alive ? '' : 'dead'} ${p.connected ? '' : 'off'} ${p.id === you ? 'you' : ''}`} style={{ '--seat': s?.color } as React.CSSProperties} title={p.name}>{p.alive ? <Brand seat={s?.index ?? 0} /> : <Icon name="skull" />}</span>;
+        return <span key={p.id} className={`head ${p.alive ? '' : 'dead'} ${p.connected ? '' : 'off'} ${p.id === you ? 'you' : ''}`} style={{ '--seat': s?.color } as React.CSSProperties} title={p.name}>{p.alive ? <Brand seat={s?.index ?? 0} /> : <Icon name={p.cell ? 'handcuffs' : 'skull'} />}</span>;
       })}
     </button>
   );

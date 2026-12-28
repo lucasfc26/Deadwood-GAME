@@ -3,64 +3,72 @@
 Roteiro para Ubuntu 24.04. Ainda não foi executado em um servidor Ubuntu; "Estado", no fim, diz o que já foi exercitado.
 
 ```
-internet ── 443 ── Nginx do servidor (TLS) ── 127.0.0.1:8095 ── web (Nginx + cliente estático)
-                                                                 └─ /api, /socket.io ── server:4100 ── postgres, redis
+https://games.maselcorp.com.br/deadwood/
+ └─ Nginx do servidor (TLS, tira o prefixo) ── 127.0.0.1:8095 ── web (Nginx + cliente estático)
+                                                                  └─ /api, /socket.io ── server:4100 ── postgres, redis
 ```
 
-Só o Nginx do servidor é público. A porta 8095 não conflita com os outros jogos da MaselCorp (8086, 8087, 8091 a 8094).
+O jogo fica em um caminho do endereço da loja, como CONSPIRAÇÃO, RANGERS e THRONE. Não há DNS nem certificado novos. A porta
+8095 não conflita com a loja (8086, 8087) nem com os outros jogos (8091 a 8094); confira com `ss -lnt | grep 8095`.
 
-## 1. Preparação
+## 1. Cadastro na loja
 
-DNS: registro A (e AAAA) de `deadwood.maselcorp.com.br` para o servidor. Pacotes: Docker Engine com o plugin Compose, Nginx e
-Certbot. Firewall: 22, 80 e 443. Mínimo sugerido: 2 vCPU e 2 GB.
-
-```bash
-sudo mkdir -p /opt/deadwood && sudo chown "$USER" /opt/deadwood   # copie o repositório para cá
-cd /opt/deadwood
-cp .env.example .env && chmod 600 .env
-```
-
-No `.env`: apague `DATABASE_URL` e `REDIS_URL` (o Compose monta as duas) e preencha a parte de produção. Gere cada segredo com
-`openssl rand -hex 32`. Faltando algum, o Compose não inicia.
+Siga "Cadastro na loja" em [PLATFORM_INTEGRATION.md](PLATFORM_INTEGRATION.md). O `clientId` e o `clientSecret` aparecem uma vez.
 
 ## 2. Subir
 
 ```bash
-docker compose -f docker-compose.prod.yml up -d --build
-docker compose -f docker-compose.prod.yml ps
+git clone <endereço do repositório> /apps/Deadwood
+cd /apps/Deadwood
+cp .env.example .env && chmod 600 .env
+```
+
+No `.env`, apague `DATABASE_URL` e `REDIS_URL` (o Compose monta as duas) e preencha:
+
+```
+POSTGRES_PASSWORD=
+REDIS_PASSWORD=
+ADMIN_TOKEN=
+ALLOWED_ORIGINS=https://games.maselcorp.com.br
+MASEL_API_URL=https://games.maselcorp.com.br/api/v1
+MASEL_CLIENT_ID=
+MASEL_CLIENT_SECRET=
+```
+
+Gere cada senha com `openssl rand -hex 32`. Faltando algum valor, o Compose não inicia.
+
+```bash
+docker compose -f docker-compose.prod.yml -f docker-compose.masel.yml up -d --build
+docker compose -f docker-compose.prod.yml -f docker-compose.masel.yml ps
 curl -s http://127.0.0.1:8095/api/health/ready
 ```
 
-O contêiner `migrate` aplica as migrações e termina antes de o servidor iniciar.
+O contêiner `migrate` aplica as migrações e termina antes de o servidor iniciar. Nenhum banco abre porta.
 
-## 3. HTTPS
+## 3. Nginx do servidor
 
-O certificado precisa existir antes do arquivo do site:
+Cole os blocos de `infrastructure/nginx/masel.conf` no site da loja que já está no ar, dentro do `server` com HTTPS, ao lado de
+`/conspiration/`. Não substitua o arquivo: as linhas do Certbot ficam nele.
 
 ```bash
-sudo mkdir -p /var/www/certbot
-sudo certbot certonly --nginx -d deadwood.maselcorp.com.br
-sudo cp infrastructure/nginx/deadwood.maselcorp.com.br.conf /etc/nginx/sites-available/deadwood.maselcorp.com.br
-sudo ln -s /etc/nginx/sites-available/deadwood.maselcorp.com.br /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
+curl -s https://games.maselcorp.com.br/deadwood/api/health/ready
 ```
-
-`certonly` deixa o arquivo intacto. A renovação é automática; confira com `sudo certbot renew --dry-run`.
 
 ## 4. Backups
 
 ```bash
 sudo crontab -e
-0 4 * * * /opt/deadwood/infrastructure/scripts/backup.sh /var/backups/deadwood >> /var/log/deadwood-backup.log 2>&1
+0 4 * * * /apps/Deadwood/infrastructure/scripts/backup.sh /var/backups/deadwood >> /var/log/deadwood-backup.log 2>&1
 ```
 
 Cada cópia é conferida antes de receber o nome final; ficam 14 dias (`KEEP_DAYS`). Leve-as também para outra máquina: elas
 contêm hashes de senha, então cifre. Para restaurar:
 
 ```bash
-docker compose -f docker-compose.prod.yml stop server
+docker compose -f docker-compose.prod.yml -f docker-compose.masel.yml stop server
 infrastructure/scripts/restore.sh /var/backups/deadwood/deadwood-AAAAMMDDTHHMMSSZ.dump
-docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml -f docker-compose.masel.yml up -d
 ```
 
 O Redis guarda só sessões: perdê-lo desconecta as pessoas, sem perder progresso.
@@ -72,7 +80,7 @@ O Redis guarda só sessões: perdê-lo desconecta as pessoas, sem perder progres
 ```bash
 docker exec deadwood-prod-server node -e "fetch('http://127.0.0.1:4100/api/admin/metrics',{headers:{authorization:'Bearer '+process.env.ADMIN_TOKEN}}).then(r=>r.json()).then(m=>console.log(m.matches.length,'partidas,',m.online,'online'))"
 infrastructure/scripts/backup.sh
-docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml -f docker-compose.masel.yml up -d --build
 ```
 
 Ao receber SIGTERM o servidor avisa os jogadores, grava as partidas concluídas que estavam na fila e sai em até 30 s. Voltar uma
@@ -106,7 +114,10 @@ código), o que não está implementado. Números medidos em `NETWORK_PROTOCOL.m
 | `ADMIN_TOKEN` | desligado | 24 caracteres ou mais |
 | `LOG_LEVEL`, `LOG_FORMAT` | `info`, `json` em produção | logs |
 | `AUTH_RATE_MULTIPLIER` | `1` | só para testes de carga |
-| `MASELCORP_API_URL`, `_CLIENT_ID`, `_CLIENT_SECRET` | desligado | `PLATFORM_INTEGRATION.md` |
+| `PUBLIC_PATH` | `/` (loja: `/deadwood/`) | pasta do endereço público; limita o cookie a ela |
+| `MASEL_API_URL`, `MASEL_CLIENT_ID`, `MASEL_CLIENT_SECRET` | desligado | `PLATFORM_INTEGRATION.md` |
+| `MASEL_REQUIRED` | desligado (loja: `1`) | só entra quem vem da loja |
+| `VITE_BASE` | `/` (loja: `/deadwood/`) | na construção do cliente: pasta em que ele é servido |
 
 ## Estado
 
@@ -121,10 +132,13 @@ servidor na frente (certificado de teste):
 - PostgreSQL desligado no meio de uma partida: ela terminou normalmente, `/api/health/ready` acusou 503 e o resultado foi
   gravado sozinho 2 s depois de o banco voltar;
 - `backup.sh`, `restore.sh` (recusado com o servidor ligado) e a sessão do navegador preservada depois do reinício;
+- no modelo da loja (`docker-compose.masel.yml`, bloco de `masel.conf` em um Nginx na frente, com HTTP) e com a API real da
+  MaselCorp Games em um banco descartável: cadastro do jogo, lançamento, entrada com a conta, partida até o fim com queda e volta,
+  estatísticas e conquista registradas na loja, duas contas na mesma partida, visitante e token falso recusados;
 - `/api/admin` com 404, origens estranhas com 403, cookie `HttpOnly; Secure`, cache e gzip dos arquivos estáticos.
 
 Ainda não exercitado:
 
 - instalação em Ubuntu, certificado real e renovação;
-- a integração com a plataforma MaselCorp real;
+- `games.maselcorp.com.br` em produção;
 - carga com várias partidas ao mesmo tempo na produção.

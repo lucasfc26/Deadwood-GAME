@@ -70,29 +70,52 @@ frase que não existe não compila.
 Medido com agentes quase aleatórios, que andam, cumprem recados, usam habilidades e votam com base fraca nas provas. **Isto
 só detecta desequilíbrio grosseiro.** Gente de verdade conversa, mente e lembra; os números abaixo não preveem partidas reais.
 
-Vitórias da Cidade, em %, modo história, 40 partidas por tamanho em seis cidades geradas (erro típico de ±8 pontos por linha):
+Medição de 28/12/2026, modo história, durações reais das fases, já com a velocidade única e o julgamento na delegacia:
 
-| 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | Total |
-|---|---|---|---|---|---|---|---|---|---|
-| 18 | 38 | 53 | 53 | 45 | 43 | 75 | 40 | 48 | 45,6 |
+| Jogadores | Composição (Cidade/Bando/Neutros) | Partidas | Vitórias da Cidade | Margem de 95% |
+|---|---|---|---|---|
+| 4 | 2/1/1 | 120 | 40% | 32% a 49% |
+| 5 | 3/1/1 | 120 | 60% | 51% a 68% |
+| 6 | 4/1/1 | 120 | 79% | 71% a 86% |
+| 7 | 4/2/1 | 250 | 47% | 41% a 53% |
+| 8 | 4/2/2 | 120 | 66% | 57% a 74% |
+| 9 | 5/2/2 | 120 | 72% | 63% a 79% |
+| 10 | 5/3/2 | 250 | 39% | 33% a 45% |
+| 11 | 6/3/2 | 120 | 63% | 54% a 71% |
+| 12 | 7/3/2 | 120 | 73% | 65% a 80% |
 
-O Bando fica com o restante (54,4% no total). Para doze jogadores há uma segunda medição, com as durações reais das fases: Cidade 53%, Bando
-47%, em 120 partidas.
+Na caçada, 150 partidas cada: 4/2/1 dá 49% (41% a 57%) e 5/3/2 dá 45% (37% a 53%).
+
+Outras composições, 200 partidas cada, medidas **antes** da mudança de velocidade e do julgamento na delegacia:
+
+| Jogadores | Composição | Vitórias da Cidade | Margem de 95% |
+|---|---|---|---|
+| 6 | 3/2/1 (roadmap) | 23% | 18% a 29% |
+| 7 | 4/1/2 (anterior) | 86% | 80% a 90% |
+| 10 | 6/2/2 (anterior) | 86% | 81% a 90% |
+| 10 | 5/2/3 | 78% | 72% a 83% |
+
+**As medições anteriores a esta não valem.** Os agentes tinham um defeito: ficavam oscilando em volta dos pontos do caminho e
+quase não chegavam a lugar algum (23 interações por partida; corrigidos, 481). Os ajustes da lista abaixo foram feitos com
+aqueles agentes.
+
+Com menos de 200 partidas por linha a margem é larga demais para mudar uma composição.
 
 O que foi ajustado a partir das medições:
 
-- **Seis e sete jogadores tinham dois foras da lei** e o Bando vencia cerca de três em cada quatro partidas. Agora têm um.
+- **Sete e dez jogadores** passaram para 4/2/1 e 5/3/2, porque a Cidade vencia 86% com um fora da lei a menos.
+- **Seis jogadores** têm um fora da lei em vez de dois.
 - **Menos de três foras da lei:** só um deles é matador, para uma mesa pequena não se esvaziar antes do segundo julgamento.
 - **Veneno:** duas doses por partida em vez de três.
 - **Relíquias:** o cemitério também conta, porque depender só de cadáver fresco quase nunca bastava.
 
 Pontos em aberto:
 
-- **Quatro jogadores favorecem o Bando** (por volta de 70% somando todas as medições). Duas mortes decidem a partida.
-  Proibir a faca na primeira noite foi testado e não mudou o resultado de forma mensurável, então ficou de fora.
-- **Dez jogadores favorecem a Cidade** (65% a 75% no modo história).
-- **Coveiro Clandestino** vence por volta de 20% e **Sobrevivente** de 60% a 80%. É o esperado de agentes que não planejam, mas
-  merece atenção com jogadores reais.
+- **Dez jogadores** agora pendem para o Bando (39% para a Cidade na história, 45% na caçada). Bem menos do que os 86% de antes.
+- **Seis jogadores** ficam em 79% com um fora da lei e em 23% com dois: nenhuma das duas composições equilibra sozinha.
+- **Quatro jogadores** pendem um pouco para o Bando. Duas mortes decidem a partida.
+- **Coveiro Clandestino** vence menos que os outros neutros nas mesas de seis a oito (24% a 30%, amostras de 20 a 49
+  partidas). Condenados não deixam corpo, o que lhe tira alvos.
 
 ### Repetir a medição
 

@@ -9,7 +9,7 @@ import { boneHulls, boneTexture } from './bake';
 import { BONE_COUNT, Skeleton } from './skeleton';
 
 /** Moment of each clip that makes the best still. */
-const STILL: Partial<Record<AnimId, number>> = { vote: 1, celebrate: 0.5, talk: 0.4, hit: 0.1, interact: 0.6, open_door: 0.6, death: 1, walk: 0.05, run: 0.05 };
+const STILL: Partial<Record<AnimId, number>> = { vote: 1, celebrate: 0.5, talk: 0.4, hit: 0.1, interact: 0.6, open_door: 0.6, death: 1, walk: 0.05 };
 
 /** Three-quarter bust (or full figure) on transparency, framed on the actual silhouette so big hats always fit. */
 export function bakePortraitCanvas(e: Engine, app: Appearance, size: number, opts: { anim?: AnimId; full?: boolean } = {}): HTMLCanvasElement {

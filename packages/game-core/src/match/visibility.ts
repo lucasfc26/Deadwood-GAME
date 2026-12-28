@@ -1,6 +1,7 @@
 import type { ActorView, BodyView, FootprintView, Snapshot } from '@deadwood/protocol';
 import { SIM, type AnimId, type InteractKind, type WorldPos } from '@deadwood/shared';
 import { dist, round2 } from './core.js';
+import { isResting } from './places.js';
 import type { Body, Match, Player } from './state.js';
 
 /**
@@ -11,7 +12,7 @@ import type { Body, Match, Player } from './state.js';
 export type Seen = 'clear' | 'silhouette';
 
 const isNight = (m: Match): boolean => m.phase === 'NIGHT';
-/** The trial is held face to face: no fog, no wall and no gallows post hides a participant. */
+/** The trial is held face to face: no fog, no wall and no furniture hides a participant. */
 export const isTrial = (m: Match): boolean => m.phase === 'DISCUSSION' || m.phase === 'VOTING' || m.phase === 'RESOLUTION';
 
 export function sightOf(m: Match, p: Player): number {
@@ -75,15 +76,16 @@ export function resolveSeen(m: Match, viewer: Player, id: string): { player: Pla
 
 const INTERACT_ANIM: Partial<Record<InteractKind, AnimId>> = {
   door: 'open_door', window: 'open_door', stairs: 'walk', sit: 'sit', documents: 'inspect', archive: 'inspect', wanted_board: 'inspect',
-  read_notice: 'inspect', grave: 'inspect', pray: 'sit', ticket: 'talk', mailbox: 'open_door',
+  read_notice: 'inspect', grave: 'inspect', ticket: 'talk', mailbox: 'open_door',
 };
 export function animOf(m: Match, p: Player): AnimId {
   if (!p.alive) return 'idle';
   if (p.gesture && p.gesture.until > m.now) return p.gesture.anim;
   if (p.casting) return p.casting.ability.def.anim;
+  if (p.interacting?.item.kind === 'pray') return isResting(p) ? 'sit' : 'inspect';
   if (p.interacting) return INTERACT_ANIM[p.interacting.item.kind] ?? 'interact';
   if (p.carriedBody) return 'carry';
-  if (p.moving) return p.running ? 'run' : 'walk';
+  if (p.moving) return 'walk';
   return p.sitting ? 'sit' : 'idle';
 }
 
@@ -99,9 +101,12 @@ export function bodyVisible(m: Match, viewer: Player, body: Body): 'known' | 'un
 
 function actorView(m: Match, p: Player, id: string, seen: ActorView['seen']): ActorView {
   const carrying = p.alive ? (p.carriedBody ? 'body' : p.carrying && p.carrying.until > m.now ? p.carrying.item : undefined) : undefined;
+  // Others see the body, which rests on the seat or in the hideout.
+  const rest = isResting(p) ? p.rest : null;
+  const at = rest ?? { x: p.pos.x, y: p.pos.y, facing: p.facing };
   return {
-    id, x: round2(p.pos.x), y: round2(p.pos.y), level: p.pos.level, facing: p.facing, anim: animOf(m, p), seen,
-    ...(carrying ? { carrying } : {}),
+    id, x: round2(at.x), y: round2(at.y), level: p.pos.level, facing: at.facing, anim: animOf(m, p), seen,
+    ...(carrying ? { carrying } : {}), ...(rest ? { rest: rest.kind } : {}),
   };
 }
 
@@ -137,7 +142,7 @@ export function buildSnapshot(m: Match, v: Player): Snapshot {
   const busyUntil = Math.max(v.casting?.endsAt ?? 0, v.interacting?.endsAt ?? 0);
   const snap: Snapshot = {
     tick: m.tickNo, t: m.now, ack: v.input.seq,
-    you: { x: round2(v.pos.x), y: round2(v.pos.y), level: v.pos.level, facing: v.facing, anim: animOf(m, v), frozen: v.frozen || (!v.alive && !ghost), busyUntil },
+    you: { x: round2(v.pos.x), y: round2(v.pos.y), level: v.pos.level, facing: v.facing, anim: animOf(m, v), frozen: v.frozen || (!v.alive && !ghost), busyUntil, ...(v.rest && isResting(v) ? { rest: { ...v.rest, x: round2(v.rest.x), y: round2(v.rest.y) } } : {}) },
     actors, bodies, openDoors: v.doorsSeen, sight: round2(sight),
   };
   if ((m.tickNo + v.seat) % 10 === 0) snap.footprints = visibleFootprints(m, v, ghost ? 12 : Math.min(sight, 12));

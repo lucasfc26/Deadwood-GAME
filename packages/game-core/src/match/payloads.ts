@@ -19,7 +19,7 @@ export function publicPlayers(m: Match): PublicPlayer[] {
   return m.players.map((p) => ({
     id: p.id, name: p.name, appearance: p.appearance, color: p.color, connected: p.connected,
     // A secret death stays secret: this list is what the town believes.
-    alive: !p.publiclyDead, role: p.publicRole ? p.role.id : null,
+    alive: !p.publiclyDead, role: p.publicRole ? p.role.id : null, ...(p.cell ? { cell: { ...p.cell } } : {}),
   }));
 }
 

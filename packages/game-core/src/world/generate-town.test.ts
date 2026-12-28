@@ -140,6 +140,22 @@ describe('generateTown', { timeout: 30_000 }, () => {
     expect(close).toBe(0);
   });
 
+  it('seats the whole town in the hall of the sheriff, in sight of the cells', () => {
+    for (const seed of SEEDS) {
+      const map = town(seed);
+      const office = map.buildings.find((b) => b.kind === 'sheriff_office')!;
+      const inside = (p: { x: number; y: number }, kind: string) => office.rooms.some((r) => r.kind === kind && p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h);
+      const { seats, stand, cells } = map.trial;
+      const standing = [...seats, stand];
+      for (const p of standing) expect(inside(p, 'sheriff_room'), seed).toBe(true);
+      standing.forEach((a, k) => standing.slice(k + 1).forEach((b) => expect(Math.hypot(a.x - b.x, a.y - b.y), seed).toBeGreaterThan(0.9)));
+      expect(cells.length, seed).toBeGreaterThanOrEqual(6);
+      for (const p of cells) expect(inside(p, 'cells'), seed).toBe(true);
+      // Prisoners stay where they are put: no other way out than the barred door.
+      for (const it of map.interactables) if (it.kind !== 'door' && it.level === 0) expect(inside(it, 'cells'), `${seed} ${it.kind}`).toBe(false);
+    }
+  });
+
   it('leaves three walkable tiles in front of every facade', () => {
     for (const seed of SEEDS.slice(0, 20)) {
       const map = town(seed);
@@ -164,7 +180,8 @@ describe('generateTown', { timeout: 30_000 }, () => {
       if (Number(seed.slice(5)) % 5 !== 0) continue;
       const world = compileWorld(map);
       for (let y = 0.5; y < map.height; y += 3) for (let x = 0.5; x < map.width; x += 3) expect(world.areaAt({ x, y, level: 0 }), `${seed} ${x},${y}`).not.toBeNull();
-      expect(world.areaAt({ ...map.trial.center, level: 0 })?.kind).toBe('plaza');
+      expect(world.areaAt({ ...map.plaza, level: 0 })?.kind).toBe('plaza');
+      expect(world.areaAt({ ...map.trial.center, level: 0 })?.kind).toBe('sheriff_office');
     }
     expect(Object.keys(LORE_STORY_TEMPLATES)).toHaveLength(12);
   });

@@ -22,7 +22,7 @@ class FakeServer {
   pos: WorldPos = { x: 10, y: 10, level: 0 };
   tick = 1000;
   frozen = false;
-  private latest: MoveInput = { seq: 0, dx: 0, dy: 0, run: false };
+  private latest: MoveInput = { seq: 0, dx: 0, dy: 0 };
   receive(i: MoveInput): void {
     if (i.seq > this.latest.seq) this.latest = i;
   }
@@ -30,7 +30,7 @@ class FakeServer {
     this.tick++;
     const i = this.latest;
     if (!this.frozen && (i.dx !== 0 || i.dy !== 0)) {
-      this.pos = move(this.pos, { x: i.dx, y: i.dy }, i.run ? SIM.RUN_SPEED : SIM.WALK_SPEED, SIM.TICK_MS);
+      this.pos = move(this.pos, { x: i.dx, y: i.dy }, SIM.WALK_SPEED, SIM.TICK_MS);
     }
     return {
       tick: this.tick, t: this.tick * SIM.TICK_MS, ack: i.seq,
@@ -71,7 +71,7 @@ function run(up: LinkConditions, down: LinkConditions, steer: (t: number, out: S
     predictor.advance(frameMs, (out) => steer(t, out), (i) => uplink.send(t, i));
     predictor.render(drawn);
     const moved = Math.hypot(drawn.x - lastX, drawn.y - lastY);
-    if (t > 1500) worstHitch = Math.max(worstHitch, moved - (SIM.RUN_SPEED * frameMs) / 1000);
+    if (t > 1500) worstHitch = Math.max(worstHitch, moved - (SIM.WALK_SPEED * frameMs) / 1000);
     lastX = drawn.x;
     lastY = drawn.y;
   }
@@ -83,7 +83,7 @@ function run(up: LinkConditions, down: LinkConditions, steer: (t: number, out: S
 }
 
 const link = (latencyMs: number, jitterMs = 0, loss = 0, reorder = false): LinkConditions => ({ latencyMs, jitterMs, loss, reorder });
-const east = (out: Steering) => { out.dx = 1; out.dy = 0; out.run = true; };
+const east = (out: Steering) => { out.dx = 1; out.dy = 0; };
 /** Changes direction every 700 ms, stops now and then, bumps into the pillar and the walls. */
 const straight = (_t: number, out: Steering) => east(out);
 const wander = (t: number, out: Steering) => {
@@ -92,7 +92,6 @@ const wander = (t: number, out: Steering) => {
   const a = leg * 2.4;
   out.dx = Math.cos(a);
   out.dy = Math.sin(a);
-  out.run = leg % 2 === 0;
 };
 const walkThenStop = (stopAt: number) => (t: number, out: Steering) => {
   if (t < stopAt) { out.dx = 0.6; out.dy = 0.8; }
@@ -124,7 +123,7 @@ describe('Predictor', () => {
   it('responds on the next fixed step, not after a round trip', () => {
     const p = new Predictor(move, { x: 5, y: 5, level: 0 });
     p.advance(SIM.TICK_MS, east, () => undefined);
-    expect(p.position.x).toBeCloseTo(5 + SIM.RUN_SPEED * 0.05, 6);
+    expect(p.position.x).toBeCloseTo(5 + SIM.WALK_SPEED * 0.05, 6);
   });
 
   it('does not shiver under jitter while the direction holds', () => {

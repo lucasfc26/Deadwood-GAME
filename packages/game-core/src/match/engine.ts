@@ -1,6 +1,6 @@
 import { COSMETICS_BY_ID, ROLES_BY_ID } from '@deadwood/game-data';
 import type { Ack, GameResult, GameStart, MoveInput, PhaseInfo, Snapshot } from '@deadwood/protocol';
-import { ANIMS, Rng, SIM, type AnimId, type PlayerId } from '@deadwood/shared';
+import { ANIMS, Rng, SIM, type AnimId, type PlayerId, type WorldPos } from '@deadwood/shared';
 import type { AuditEntry, MatchCommand, MatchEngine, MatchOptions, Outbound, World } from '../contracts.js';
 import { stepCasting, useAbility } from './abilities.js';
 import { dropBody, discoverBodies } from './bodies.js';
@@ -30,7 +30,7 @@ export class DeadwoodMatch implements MatchEngine {
   /** Exposed for tests and tooling inside the package; never leaves the server. */
   readonly state: Match;
 
-  constructor(opts: MatchOptions, world: World) {
+  constructor(opts: MatchOptions, readonly world: World) {
     const m = createState(opts, world);
     this.state = m;
     seatPlayers(m);
@@ -44,6 +44,9 @@ export class DeadwoodMatch implements MatchEngine {
   get id(): string {
     return this.state.opts.id;
   }
+  whereIs(playerId: PlayerId): WorldPos | null {
+    return this.state.byId.get(playerId)?.pos ?? null;
+  }
   get finished(): boolean {
     return this.state.finished;
   }
@@ -51,7 +54,7 @@ export class DeadwoodMatch implements MatchEngine {
   input(playerId: PlayerId, input: MoveInput): void {
     const p = this.state.byId.get(playerId);
     if (!p || input.seq <= p.input.seq || !Number.isFinite(input.dx) || !Number.isFinite(input.dy)) return;
-    p.input = { seq: input.seq, dx: input.dx, dy: input.dy, run: input.run };
+    p.input = { seq: input.seq, dx: input.dx, dy: input.dy };
   }
 
   command(playerId: PlayerId, cmd: MatchCommand): Ack {
@@ -310,13 +313,13 @@ function seatPlayers(m: Match): void {
   const soles = dress.shuffle(seeds.map((_, i) => patterns[i % patterns.length] as number));
   seeds.forEach((s, seat) => {
     const role = ROLES_BY_ID[roles.get(s.id) as keyof typeof ROLES_BY_ID];
-    const spot = spawns[seat % spawns.length] ?? m.map.trial.center;
+    const spot = spawns[seat % spawns.length] ?? m.map.plaza;
     const pos = m.world.nearestFree({ x: spot.x, y: spot.y, level: 0 });
     const p: Player = {
       id: s.id, name: s.name, appearance: s.appearance, color: SEAT_COLORS[seat % SEAT_COLORS.length] as string, seat, role, faction: role.faction,
-      abilities: role.abilities.map(runtimeOf), alive: true, publiclyDead: false, publicRole: false, left: false, diedAt: null,
-      connected: true, disconnectedAt: null, pos, facing: 0, input: { seq: -1, dx: 0, dy: 0, run: false }, moving: false, running: false, frozen: false,
-      gesture: null, sitting: false, hidden: false, casting: null, interacting: null, carrying: null, carriedBody: null,
+      abilities: role.abilities.map(runtimeOf), alive: true, publiclyDead: false, publicRole: false, left: false, diedAt: null, cell: null,
+      connected: true, disconnectedAt: null, pos, facing: 0, input: { seq: -1, dx: 0, dy: 0 }, moving: false, frozen: false,
+      gesture: null, sitting: false, hidden: false, rest: null, casting: null, interacting: null, carrying: null, carriedBody: null,
       sole: soles[seat] ?? 0, dollars: 5, items: new Map(), evidence: new Set(), goal: { targetId: null, progress: 0, goal: 1, done: false },
       errand: null, extraErrand: null, protections: [], lastPatient: null, selfProtected: 0, blessedBy: null, blessingTriggered: false, framed: 0,
       detainedUntil: 0, poison: null, tailing: null, building: m.world.buildingAt(pos), lastStep: { x: pos.x, y: pos.y },

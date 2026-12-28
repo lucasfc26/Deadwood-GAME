@@ -44,7 +44,7 @@ export function InfoPanel({ onClose }: { onClose: () => void }) {
               <li key={p.id} className={`${p.alive ? '' : 'dead'} ${p.id === you ? 'you' : ''}`} style={{ '--seat': s?.color } as React.CSSProperties}>
                 <Portrait appearance={p.appearance} size={128} />
                 <div><b><Brand seat={s?.index ?? 0} />{p.name}{p.id === you ? <em>{t('info.you')}</em> : null}</b>
-                  <small>{!p.alive ? t('info.dead') : p.connected ? t('info.alive') : t('info.away')}{role ? <span className={`role-tag ${factionClass(roleDef(role).faction)}`}><Icon name={roleIcon(role)} />{t(roleDef(role).nameKey)}{p.role ? '' : ` · ${t('info.onlyYou')}`}</span> : null}</small></div>
+                  <small>{p.cell ? t('info.jailed') : !p.alive ? t('info.dead') : p.connected ? t('info.alive') : t('info.away')}{role ? <span className={`role-tag ${factionClass(roleDef(role).faction)}`}><Icon name={roleIcon(role)} />{t(roleDef(role).nameKey)}{p.role ? '' : ` · ${t('info.onlyYou')}`}</span> : null}</small></div>
                 {p.id !== you && p.alive ? <MarkButtons playerId={p.id} name={p.name} /> : null}
               </li>
             );

@@ -23,6 +23,7 @@ export function HowToPanel() {
       {tab === 'basics' ? (
         <>
           <p className="lead">{t('how.intro')}</p>
+          <ul className="how-tips how-first">{(['goal', 'arrow'] as const).map((k) => <li key={k}><Icon name={k === 'goal' ? 'flag' : 'parcel'} /><div><b>{t(`how.${k}`)}</b><p>{t(`how.${k}.text`)}</p></div></li>)}</ul>
           <ol className="cycle">{CYCLE.map(([icon, k]) => <li key={k} className={`cycle-${k}`}><Icon name={icon} size="2.4rem" /><h3>{t(`how.${k}`)}</h3><p>{t(`how.${k}.text`)}</p></li>)}</ol>
           <div className="how-factions">{FACTIONS.map((f) => <article key={f} className={factionClass(f)}><Icon name={FACTION_ICON[f]} size="2rem" /><h3>{t(`faction.${f}.name`)}</h3><p>{t(`faction.${f}.desc`)}</p></article>)}</div>
           <ul className="how-tips">{TIPS.map((k) => <li key={k}><Icon name={TIP_ICON[k]} /><div><b>{t(`how.tip.${k}`)}</b><p>{t(`how.tip.${k}.text`)}</p></div></li>)}</ul>

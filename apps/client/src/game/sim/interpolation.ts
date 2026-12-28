@@ -61,13 +61,14 @@ export interface ActorPose {
   anim: AnimId;
   seen: ActorView['seen'];
   carrying: string | undefined;
+  rest: ActorView['rest'];
   /** Tiles per second. */
   speed: number;
   /** False once the server stopped mentioning the actor (as of the render time). */
   present: boolean;
 }
 export const newPose = (): ActorPose => ({
-  x: 0, y: 0, level: 0, facing: 0, anim: 'idle', seen: 'clear', carrying: undefined, speed: 0, present: false,
+  x: 0, y: 0, level: 0, facing: 0, anim: 'idle', seen: 'clear', carrying: undefined, rest: undefined, speed: 0, present: false,
 });
 
 interface Sample {
@@ -79,17 +80,18 @@ interface Sample {
   anim: AnimId;
   seen: ActorView['seen'];
   carrying: string | undefined;
+  rest: ActorView['rest'];
 }
 
 const RING = 24;
 export const MAX_EXTRAPOLATION_MS = 120;
-/** Faster than anything can run: the actor used stairs or was moved by the server. */
+/** Faster than anybody can walk: the actor used stairs or was moved by the server. */
 const TELEPORT_SPEED = 14;
 
 /** Time-ordered buffer of one remote actor. Tolerates lost, late and duplicated snapshots. */
 export class ActorTrack {
   private readonly ring: Sample[] = Array.from({ length: RING }, () => ({
-    t: -1, x: 0, y: 0, level: 0 as Level, facing: 0 as Facing, anim: 'idle' as AnimId, seen: 'clear' as const, carrying: undefined,
+    t: -1, x: 0, y: 0, level: 0 as Level, facing: 0 as Facing, anim: 'idle' as AnimId, seen: 'clear' as const, carrying: undefined, rest: undefined,
   }));
   /** Number of valid samples; ring[0..count) is ordered by t. */
   private count = 0;
@@ -124,6 +126,7 @@ export class ActorTrack {
     slot.anim = a.anim;
     slot.seen = a.seen;
     slot.carrying = a.carrying;
+    slot.rest = a.rest;
     this.count++;
     if (this.goneAt !== Infinity && t >= this.goneAt) {
       // Back in sight: whatever happened in between is unknown, so do not draw a slide between the two places.
@@ -162,7 +165,7 @@ export class ActorTrack {
       const b = this.ring[hi]!;
       const span = b.t - a.t;
       const dist = Math.hypot(b.x - a.x, b.y - a.y);
-      if (a.level !== b.level || dist / span > TELEPORT_SPEED / 1000) {
+      if (a.level !== b.level || a.rest !== b.rest || dist / span > TELEPORT_SPEED / 1000) {
         out.speed = 0;
         return out;
       }
@@ -197,5 +200,6 @@ export class ActorTrack {
     out.anim = s.anim;
     out.seen = s.seen;
     out.carrying = s.carrying;
+    out.rest = s.rest;
   }
 }

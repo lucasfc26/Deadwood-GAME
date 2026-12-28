@@ -412,6 +412,14 @@ export class Town {
     return hits >= 2;
   }
 
+  /** Live sprites of a prop. Glows are light, not matter. */
+  partsAt(x: number, y: number, level: Level): Sprite[] {
+    return this.pieces.filter((p) => !p.art.glow && !p.art.door && p.art.level === level && Math.abs(p.art.x - x) < 0.01 && Math.abs(p.art.y - y) < 0.01).map((p) => p.sprite);
+  }
+  doorParts(doorId: string): Sprite[] {
+    return this.pieces.filter((p) => p.art.door?.id === doorId).map((p) => p.sprite);
+  }
+
   get stats(): { pieces: number; drawn: number; rebuilds: number } {
     return { pieces: this.pieces.length, drawn: this.visible.length, rebuilds: this.rebuilds };
   }

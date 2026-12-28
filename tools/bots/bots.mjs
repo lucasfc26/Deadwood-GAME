@@ -2,7 +2,8 @@
 /**
  * DEADWOOD bots: a DEVELOPMENT AND LOAD-TESTING TOOL.
  *
- * They are not opponents offered to players and must never be presented as people: every one is called "Bot ...".
+ * The bots offered to players are others: they live in the server (packages/game-core/src/match/bot.ts) and are added in
+ * the lobby. These ones exercise the network, and must never be presented as people: every one is called "Bot ...".
  * Each bot is an ordinary client. It signs in as a guest through the public API, holds its own socket, and knows only
  * what the server sends to that one player; it regenerates the town from `townSeed` exactly as the browser does.
  *
@@ -217,11 +218,11 @@ class Bot {
     this.nextThought = at + 250 + Math.random() * 250;
     this.think(at);
   }
-  steer(dx, dy, run = false) {
+  steer(dx, dy) {
     if (dx === 0 && dy === 0 && !this.moving) return;
     this.moving = dx !== 0 || dy !== 0;
     this.seq += 1;
-    this.socket.volatile.emit('player:move', { seq: this.seq, dx, dy, run });
+    this.socket.volatile.emit('player:move', { seq: this.seq, dx, dy });
   }
   walk(at) {
     const me = this.snap.you;
@@ -236,11 +237,17 @@ class Bot {
       return this.steer(0, 0);
     }
     if (next.level !== me.level) {
+      // Walking into the steps climbs them, a little before the end of the leg.
+      const resume = this.path.findIndex((q) => q.level === me.level);
+      if (resume > 0 && distance(me, this.path[resume]) < 1.5) {
+        this.path.splice(0, resume);
+        return this.steer(0, 0);
+      }
       this.useStairs(next.level, at);
       return this.steer(0, 0);
     }
     const d = distance(me, next);
-    this.steer((next.x - me.x) / Math.max(d, 1e-6), (next.y - me.y) / Math.max(d, 1e-6), this.goal?.run ?? false);
+    this.steer((next.x - me.x) / Math.max(d, 1e-6), (next.y - me.y) / Math.max(d, 1e-6));
     this.unstick(me, at);
   }
   useStairs(level, at) {
@@ -337,7 +344,7 @@ class Bot {
     }
     const next = candidates.sort((a, b) => distance(a, me) - distance(b, me))[0];
     if (!next) return false;
-    if (this.goTo(next, { key, run: chance(0.5) })) return true;
+    if (this.goTo(next, { key })) return true;
     this.tried.add(`${key}:${next.id}`);
     return false;
   }
@@ -409,7 +416,7 @@ class Bot {
     if (!armed) return false;
     const prey = this.seen().find((a) => !this.isAlly(a.id));
     if (!prey) return false;
-    this.goTo(prey, { key: 'hunt', run: distance(prey, this.snap.you) > 3 });
+    this.goTo(prey, { key: 'hunt' });
     return true;
   }
   /** A body becomes news when somebody comes close enough to recognise it. */
@@ -436,7 +443,7 @@ class Bot {
     const { map } = this.town;
     const spots = map.interactables.filter((i) => !['door', 'window', 'stairs', 'hide', 'vault'].includes(i.kind));
     const spot = chance(0.75) && spots.length > 0 ? pick(spots) : { ...pick(map.spawns), level: 0 };
-    return this.goTo(spot, { key: 'wander', run: chance(0.2) });
+    return this.goTo(spot, { key: 'wander' });
   }
 
   // ------------------------------------------------------------ trial
@@ -527,9 +534,22 @@ function narrateResult(result) {
   }
 }
 
+const REFUSALS = {
+  'room.not_found': 'Não existe sala com o código {code}. Confira o código na tela da sala: ele muda a cada sala criada.',
+  'room.full': 'A sala {code} está cheia. Aumente o número de vagas ou use um --count menor.',
+  'room.in_progress': 'A partida da sala {code} já começou. Chame os bots antes de começar.',
+  'room.password_required': 'A sala {code} tem senha. Use --password "a senha".',
+  'room.wrong_password': 'A senha da sala {code} está errada.',
+};
+const everybody = [];
+
 async function main() {
+  if (!args.create && !/^[A-Z0-9]{5}$/.test(args.room?.toUpperCase() ?? '')) {
+    throw new Error('Diga o código da sala, com 5 letras ou números. Exemplo: pnpm bots --room ABCDE --count 5');
+  }
   const bots = Array.from({ length: COUNT }, (_, i) => new Bot(i));
   bots[0].lead = true;
+  everybody.push(...bots);
   await Promise.all(bots.map((b) => b.login()));
   say(`${COUNT} bots connected to ${args.url}`);
 
@@ -552,7 +572,7 @@ async function main() {
   console.log(`room ${code}`);
   for (const bot of args.create ? bots.slice(1) : bots) {
     const joined = await bot.send('room:join', { code, ...(args.password ? { password: args.password } : {}) });
-    if (!joined.ok) throw new Error(`${bot.name} could not join: ${joined.error.key}`);
+    if (!joined.ok) throw new Error((REFUSALS[joined.error.key] ?? `${bot.name} could not join: ${joined.error.key}`).replace('{code}', code));
   }
 
   let since = performance.now();
@@ -596,6 +616,9 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(err instanceof Error ? err.message : err);
-  process.exit(1);
+  const offline = err instanceof TypeError && err.message === 'fetch failed';
+  console.error(offline ? `O servidor não respondeu em ${args.url}. Abra o jogo com "pnpm dev" primeiro.` : err instanceof Error ? err.message : err);
+  // Closing the sockets lets the process end by itself; a hard exit in the middle of that crashes on Windows.
+  for (const b of everybody) b.socket?.disconnect();
+  process.exitCode = 1;
 });

@@ -2,7 +2,7 @@ import { Rng } from '@deadwood/shared';
 import type { BakedAtlas, BakedFrame } from '../../contracts';
 
 export type FxFrame =
-  | 'dot' | 'core' | 'puff0' | 'puff1' | 'puff2' | 'streak' | 'splash' | 'leaf' | 'grain' | 'shadow' | 'ring' | 'ringSoft' | 'dash' | 'marker'
+  | 'dot' | 'core' | 'puff0' | 'puff1' | 'puff2' | 'streak' | 'splash' | 'leaf' | 'grain' | 'shadow' | 'ring' | 'ringSoft' | 'dash' | 'marker' | 'step'
   | 'bird0' | 'bird1' | 'bird2' | 'weed' | 'spark' | 'flash' | 'note' | 'coin' | 'shard'
   | 'sole0' | 'sole1' | 'sole2' | 'sole3' | 'sole4' | 'sole5'
   | 'wall' | 'sack' | 'letter' | 'crate' | 'bottle' | 'bundle' | 'flowers';
@@ -149,6 +149,9 @@ export function bakeFxAtlas(): BakedAtlas {
     ['ring', 256, 128, ring(5, 3)],
     ['ringSoft', 256, 128, ring(10, 16)],
     ['dash', 512, 256, ring(4, 2, [18, 12])],
+    ['step', 30, 18, (g, w, h) => {
+      for (const [r, c] of [[1, '#1d1511'], [0.74, '#fff']] as const) { g.fillStyle = c; g.beginPath(); g.ellipse(w / 2, h / 2, (w / 2 - 1) * r, (h / 2 - 1) * r, 0, 0, 7); g.fill(); }
+    }],
     ['marker', 96, 48, (g, w, h) => { ring(4, 2)(g, w, h); g.fillStyle = '#fff'; g.beginPath(); g.ellipse(w / 2, h / 2, 9, 4.5, 0, 0, 7); g.fill(); }],
     ['bird0', 48, 40, bird(12)], ['bird1', 48, 40, bird(3)], ['bird2', 48, 40, bird(-7)],
     ['weed', 88, 88, weed(rng)],

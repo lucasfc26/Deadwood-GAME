@@ -15,6 +15,21 @@ export function takeUrlParams(url: URL): { launchToken: string | null; invite: s
 }
 export const inviteLink = (code: string, origin = window.location.origin + window.location.pathname) => `${origin}?sala=${code}`;
 
+const PARKED = 'deadwood.invite';
+/** The trip to the store and back keeps the tab but not the page, so the invitation waits here. */
+export function parkInvite(code: string): void {
+  try { sessionStorage.setItem(PARKED, code); } catch { /* storage blocked: the code can still be typed */ }
+}
+export function parkedInvite(): string | null {
+  try {
+    const code = sessionStorage.getItem(PARKED) ?? '';
+    sessionStorage.removeItem(PARKED);
+    return INVITE.test(code) ? code : null;
+  } catch {
+    return null;
+  }
+}
+
 export function accept(s: Pick<Services, 'socket'>, res: AuthResponse): void {
   useSession.getState().signIn(res);
   s.socket.disconnect(); // a guest who logs in must not keep the guest's socket
@@ -25,7 +40,9 @@ export function accept(s: Pick<Services, 'socket'>, res: AuthResponse): void {
 export async function boot(s: Pick<Services, 'rest' | 'socket'>): Promise<void> {
   const { launchToken, invite, clean } = takeUrlParams(new URL(window.location.href));
   window.history.replaceState(null, '', clean);
-  if (invite) useRoom.getState().setInvite(invite);
+  // Only a launch is a way back from the store.
+  const wanted = invite ?? (launchToken ? parkedInvite() : null);
+  if (wanted) useRoom.getState().setInvite(wanted);
   await resume(s, launchToken);
 }
 export async function resume(s: Pick<Services, 'rest' | 'socket'>, launchToken: string | null = null): Promise<void> {

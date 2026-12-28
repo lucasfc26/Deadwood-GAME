@@ -67,6 +67,8 @@ export interface SocketOptions {
   /** Called before each handshake. The token is short-lived, so it must be fresh. null = no session. */
   getToken(refresh: boolean): Promise<string | null>;
   url?: string;
+  /** Where Socket.IO answers; default /socket.io. */
+  path?: string;
 }
 
 export function createSocketClient(opts: SocketOptions): SocketApi {
@@ -83,6 +85,7 @@ export function createSocketClient(opts: SocketOptions): SocketApi {
   };
 
   const socket: Socket = io(opts.url ?? window.location.origin, {
+    path: opts.path ?? '/socket.io',
     autoConnect: false,
     transports: ['websocket', 'polling'],
     reconnectionDelay: 500,

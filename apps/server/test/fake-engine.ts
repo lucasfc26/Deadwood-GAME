@@ -1,4 +1,4 @@
-import type { AuditEntry, MatchCommand, MatchEngine, MatchOptions, Outbound } from '@deadwood/game-core';
+import { createWorld, generateTown, type AuditEntry, type MatchCommand, type MatchEngine, type MatchOptions, type Outbound, type World } from '@deadwood/game-core';
 import type { Ack, GameResult, GameStart, MoveInput, PhaseInfo, PublicPlayer, SelfState, Snapshot } from '@deadwood/protocol';
 import { SIM, type RoleId } from '@deadwood/shared';
 import type { EngineFactory } from '../src/game/engine.js';
@@ -19,6 +19,10 @@ export class FakeEngine implements MatchEngine {
 
   constructor(readonly opts: MatchOptions, private readonly ticks: number) {}
 
+  private town: World | null = null;
+  get world(): World {
+    return (this.town ??= createWorld(generateTown(this.opts.townSeed)));
+  }
   get id(): string {
     return this.opts.id;
   }
@@ -57,6 +61,9 @@ export class FakeEngine implements MatchEngine {
     const log = this.log;
     this.log = [];
     return log;
+  }
+  whereIs(): { x: number; y: number; level: 0 } {
+    return { x: 1, y: 1, level: 0 };
   }
   snapshot(playerId: string): Snapshot {
     return {

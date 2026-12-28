@@ -68,9 +68,9 @@ export function paintTraces(map: TownMap, k: number): HTMLCanvasElement {
   // meandering footpaths between front doors and the plaza
   const doors = map.doors.filter((d) => d.kind === 'main');
   for (const d of doors) {
-    const c = map.trial.center, x0 = d.x + 0.5, y0 = d.y + 0.5, m: P2 = [(x0 + c.x) / 2 + r.j(6), (y0 + c.y) / 2 + r.j(6)];
+    const c = map.plaza, x0 = d.x + 0.5, y0 = d.y + 0.5, m: P2 = [(x0 + c.x) / 2 + r.j(6), (y0 + c.y) / 2 + r.j(6)];
     for (let i = 0; i < 90; i++) { const t = i / 90, x = (1 - t) * (1 - t) * x0 + 2 * t * (1 - t) * m[0] + t * t * c.x, y = (1 - t) * (1 - t) * y0 + 2 * t * (1 - t) * m[1] + t * t * c.y; const a = Math.atan2(c.y - y0, c.x - x0), s = i % 2 ? 0.09 : -0.09; g.fillStyle = 'rgba(60,38,24,.2)'; g.beginPath(); g.ellipse(x - Math.sin(a) * s + r.j(0.04), y + Math.cos(a) * s + r.j(0.04), 0.085, 0.042, a, 0, 7); g.fill(); }
   }
-  blob(map.trial.center.x, map.trial.center.y, 5, '255,236,205', 0.035);
+  blob(map.plaza.x, map.plaza.y, 5, '255,236,205', 0.035);
   return canvas;
 }

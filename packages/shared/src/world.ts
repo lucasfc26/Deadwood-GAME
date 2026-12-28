@@ -191,7 +191,9 @@ export interface TownMap {
   areas: Area[];
   /** At least 12, outdoors around the plaza. */
   spawns: Vec2[];
-  /** Where the trial gathers: 12 seats in a ring plus the accused's spot. */
-  trial: { center: Vec2; seats: Vec2[]; stand: Vec2 };
+  /** Open ground in the middle of the plaza: the reference point for everything that must be reachable. */
+  plaza: Vec2;
+  /** Where the trial gathers, in the sheriff's hall: 12 seats in a ring, the accused's spot and the places behind bars. */
+  trial: { center: Vec2; seats: Vec2[]; stand: Vec2; cells: Vec2[] };
   lore: TownLore;
 }

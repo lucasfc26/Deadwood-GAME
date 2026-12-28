@@ -1,6 +1,6 @@
 # Production: docker compose -f docker-compose.prod.yml --env-file .env up -d --build
-# TLS ends at the host's Nginx (infrastructure/nginx/deadwood.maselcorp.com.br.conf), which forwards to the `web`
-# container on localhost. Nothing here is reachable from outside the machine. See docs/DEPLOY.md.
+# Next to the MaselCorp Games store, add docker-compose.masel.yml. TLS ends at the host's Nginx
+# (infrastructure/nginx/masel.conf), which forwards to the `web` container on localhost. Nothing here is reachable from outside the machine. See docs/DEPLOY.md.
 name: deadwood
 
 x-logging: &logging
@@ -70,9 +70,9 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-2}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       SESSION_DAYS: ${SESSION_DAYS:-30}
-      MASELCORP_API_URL: ${MASELCORP_API_URL:-}
-      MASELCORP_CLIENT_ID: ${MASELCORP_CLIENT_ID:-}
-      MASELCORP_CLIENT_SECRET: ${MASELCORP_CLIENT_SECRET:-}
+      MASEL_API_URL: ${MASEL_API_URL:-}
+      MASEL_CLIENT_ID: ${MASEL_CLIENT_ID:-}
+      MASEL_CLIENT_SECRET: ${MASEL_CLIENT_SECRET:-}
     tmpfs: ["/tmp"]
     # `edge` gives it a way out to the platform's API; the databases have none.
     networks: [internal, edge]

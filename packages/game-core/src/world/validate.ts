@@ -3,6 +3,7 @@
  * layout that fails; tests assert that the final result always passes.
  */
 import { INTERACT_KINDS, type Interactable, type InteractKind, type TownMap, type Vec2, type WorldPos } from '@deadwood/shared';
+import { MIN_CELL_SPOTS, SEATS } from './court.js';
 import { compileWorld, type CompiledWorld } from './create-world.js';
 
 const CLOSED = () => false;
@@ -23,7 +24,7 @@ function usable(it: Interactable, world: CompiledWorld, plaza: WorldPos): boolea
 
 /** Repair step: things that ended up out of reach become plain scenery. Returns how many were dropped. */
 export function pruneInteractables(map: TownMap, world: CompiledWorld): number {
-  const plaza: WorldPos = { ...map.trial.center, level: 0 };
+  const plaza: WorldPos = { ...map.plaza, level: 0 };
   const before = map.interactables.length;
   map.interactables = map.interactables.filter((it) => !OPTIONAL.includes(it.kind) || usable(it, world, plaza));
   return before - map.interactables.length;
@@ -32,7 +33,7 @@ export function pruneInteractables(map: TownMap, world: CompiledWorld): number {
 export function validateTown(map: TownMap, world: CompiledWorld = compileWorld(map)): string[] {
   const errors: string[] = [];
   const nav = world.navigation;
-  const plaza: WorldPos = { ...map.trial.center, level: 0 };
+  const plaza: WorldPos = { ...map.plaza, level: 0 };
   const reachable = (p: WorldPos) => world.isFree(p, () => true) && nav.connected(p, plaza);
   const need = (ok: boolean, what: string) => {
     if (!ok) errors.push(what);
@@ -65,7 +66,8 @@ export function validateTown(map: TownMap, world: CompiledWorld = compileWorld(m
   }
   need(map.spawns.length >= 12, `${map.spawns.length} spawns`);
   for (const p of [...map.spawns, ...map.trial.seats, map.trial.stand]) need(reachable({ ...p, level: 0 }), `spawn or seat ${p.x},${p.y} is blocked`);
-  need(map.trial.seats.length === 12, `${map.trial.seats.length} seats`);
+  need(map.trial.seats.length === SEATS, `${map.trial.seats.length} seats`);
+  need(map.trial.cells.length >= MIN_CELL_SPOTS, `room for ${map.trial.cells.length} prisoners`);
 
   // The barrier must hold: nobody ever walks to the edge of the map.
   for (let x = 0.5; x < map.width; x += 0.5) for (const y of [1, map.height - 1]) need(!reachable({ x, y, level: 0 }), `the barrier leaks at ${x},${y}`);

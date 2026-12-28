@@ -14,7 +14,6 @@ interface Walker {
   anim: AnimId;
   path: WorldPos[];
   wait: number;
-  run: boolean;
   alive: boolean;
 }
 
@@ -35,7 +34,7 @@ export class FakeServer {
   private pos: WorldPos;
   private facing: Facing = 0;
   private anim: AnimId = 'idle';
-  private latest: MoveInput = { seq: 0, dx: 0, dy: 0, run: false };
+  private latest: MoveInput = { seq: 0, dx: 0, dy: 0 };
   private tick = 0;
   private nextTick: number;
   private busyUntil = 0;
@@ -55,7 +54,7 @@ export class FakeServer {
     this.pos = { ...world.map.spawns[0]!, level: 0 };
     for (let i = 1; i < count; i++) {
       const s = world.map.spawns[i % world.map.spawns.length]!;
-      this.walkers.push({ id: `p${i}`, pos: { ...s, level: 0 }, facing: 0, anim: 'idle', path: [], wait: i * 9, run: false, alive: true });
+      this.walkers.push({ id: `p${i}`, pos: { ...s, level: 0 }, facing: 0, anim: 'idle', path: [], wait: i * 9, alive: true });
     }
     this.nextTick = performance.now();
     this.phase = this.makePhase('DAY', 240_000, 0.25);
@@ -164,9 +163,9 @@ export class FakeServer {
     const t = at + this.skew;
     this.anim = this.busyUntil > t ? 'interact' : 'idle';
     if (!this.frozen && (i.dx !== 0 || i.dy !== 0)) {
-      const next = this.world.move(this.pos, { x: i.dx, y: i.dy }, i.run ? SIM.RUN_SPEED : SIM.WALK_SPEED, SIM.TICK_MS, this.ghost ? () => true : this.isOpen);
+      const next = this.world.move(this.pos, { x: i.dx, y: i.dy }, SIM.WALK_SPEED, SIM.TICK_MS, this.ghost ? () => true : this.isOpen);
       this.facing = facingFromVector(i.dx, i.dy);
-      this.anim = i.run ? 'run' : 'walk';
+      this.anim = 'walk';
       this.track('p0', next, this.pos, this.facing, t, 0);
       this.pos = next;
     }
@@ -221,7 +220,6 @@ export class FakeServer {
       const home = this.world.map.spawns[this.rng.int(0, this.world.map.spawns.length - 1)]!;
       const goal = this.world.nearestFree({ x: home.x + this.rng.range(-9, 9), y: home.y + this.rng.range(-9, 9), level: 0 });
       w.path = this.world.findPath(w.pos, goal)?.filter((p) => p.level === 0) ?? [];
-      w.run = this.rng.chance(0.3);
       w.wait = this.rng.int(10, 70);
       w.anim = this.rng.chance(0.3) ? 'talk' : 'idle';
       return;
@@ -234,10 +232,10 @@ export class FakeServer {
       w.path.shift();
       return;
     }
-    const next = this.world.move(w.pos, { x: dx / d, y: dy / d }, w.run ? SIM.RUN_SPEED : SIM.WALK_SPEED, SIM.TICK_MS, () => true);
+    const next = this.world.move(w.pos, { x: dx / d, y: dy / d }, SIM.WALK_SPEED, SIM.TICK_MS, () => true);
     if (Math.hypot(next.x - w.pos.x, next.y - w.pos.y) < 0.01) w.path = [];
     w.facing = facingFromVector(dx, dy);
-    w.anim = w.run ? 'run' : 'walk';
+    w.anim = 'walk';
     this.track(w.id, next, w.pos, w.facing, t, (k % 5) + 1);
     w.pos = next;
   }

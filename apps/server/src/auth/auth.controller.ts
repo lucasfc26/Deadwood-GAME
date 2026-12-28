@@ -1,9 +1,10 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res, UseGuards } from '@nestjs/common';
-import { GuestBody, LoginBody, PlatformLoginBody, RegisterBody, type AuthResponse } from '@deadwood/protocol';
+import { GuestBody, LoginBody, PlatformLoginBody, RegisterBody, type AuthEntry, type AuthResponse } from '@deadwood/protocol';
 import type { CookieOptions, Request, Response } from 'express';
 import { AccountsService } from '../accounts/accounts.service.js';
 import { CONFIG, type AppConfig } from '../common/config.js';
 import { sha256 } from '../common/crypto.js';
+import { AppError } from '../common/errors.js';
 import { ZodPipe } from '../common/http.js';
 import type { UserRecord } from '../persistence/store.js';
 import { AuthGuard, CurrentSession, SESSION_COOKIE, sessionToken } from './auth.guard.js';
@@ -24,7 +25,10 @@ export class AuthController {
   ) {}
 
   private get cookie(): CookieOptions {
-    return { httpOnly: true, sameSite: 'lax', secure: this.config.cookieSecure, path: '/' };
+    return { httpOnly: true, sameSite: 'lax', secure: this.config.cookieSecure, path: this.config.publicPath };
+  }
+  private refuseWhenStoreOnly(): void {
+    if (this.config.platformRequired) throw new AppError(403, 'auth.platform_only');
   }
   private async signIn(req: Request, res: Response, user: UserRecord, platformSessionId?: string): Promise<AuthResponse> {
     // A new identity always gets a new session, and the one it replaces dies (no session fixation).
@@ -35,11 +39,18 @@ export class AuthController {
     return { user: this.accounts.toMe(user), socketToken: await this.sessions.issueSocketToken(session) };
   }
 
+  @Get('entry')
+  entry(): AuthEntry {
+    const { platform, platformRequired } = this.config;
+    return { storeUrl: platformRequired && platform ? new URL(platform.apiUrl).origin : null };
+  }
+
   @Post('register')
   @HttpCode(200)
   async register(
     @Req() req: Request, @Res({ passthrough: true }) res: Response, @Body(new ZodPipe(RegisterBody)) body: RegisterBody,
   ): Promise<AuthResponse> {
+    this.refuseWhenStoreOnly();
     await this.throttle.hit('register', req.ip ?? '', 10, 10 * MINUTE);
     const user = await this.auth.register(body, await this.sessions.resolve(sessionToken(req)));
     return this.signIn(req, res, user);
@@ -50,6 +61,7 @@ export class AuthController {
   async login(
     @Req() req: Request, @Res({ passthrough: true }) res: Response, @Body(new ZodPipe(LoginBody)) body: LoginBody,
   ): Promise<AuthResponse> {
+    this.refuseWhenStoreOnly();
     await this.throttle.hit('login-ip', req.ip ?? '', 20, MINUTE);
     // Per account as well, against guessing from many addresses.
     await this.throttle.hit('login-user', sha256(body.username.toLowerCase()), 10, 5 * MINUTE);
@@ -61,6 +73,7 @@ export class AuthController {
   async guest(
     @Req() req: Request, @Res({ passthrough: true }) res: Response, @Body(new ZodPipe(GuestBody)) body: GuestBody,
   ): Promise<AuthResponse> {
+    this.refuseWhenStoreOnly();
     await this.throttle.hit('guest', req.ip ?? '', 30, MINUTE);
     return this.signIn(req, res, await this.auth.guest(body));
   }

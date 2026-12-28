@@ -292,7 +292,7 @@ export function finish(m: Match, winners: NonNullable<Match['winners']>): void {
     p.publicRole = true;
     p.frozen = true;
   }
-  record(m, 3, winners.reason, [], m.map.trial.center);
+  record(m, 3, winners.reason, [], m.map.plaza);
   enter(m, 'FINISHED', 0);
   m.finished = true;
   m.result = buildResult(m);

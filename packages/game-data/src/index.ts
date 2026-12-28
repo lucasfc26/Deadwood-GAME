@@ -7,3 +7,4 @@ export * from './evidence.js';
 export * from './errands.js';
 export * from './progression.js';
 export * from './content/index.js';
+export * from './bots.js';

@@ -143,6 +143,23 @@ describe('MaselCorp Games', () => {
     ]);
   });
 
+  it('lets nobody in but the store when it is required, and keeps the cookie in its own folder', async () => {
+    const platform = new MaselCorpPlatform(config, {}, (async () => answer(201, identity)) as unknown as typeof fetch);
+    const s = await startServer({
+      engine: fakeEngine(), platform,
+      env: { MASEL_API_URL: 'https://store.test/api/v1', MASEL_CLIENT_ID: 'cid', MASEL_CLIENT_SECRET: 'shh', MASEL_REQUIRED: '1', PUBLIC_PATH: '/deadwood/' },
+    });
+    expect((await http(s.url, 'GET', '/auth/entry')).body).toEqual({ storeUrl: 'https://store.test' });
+    for (const [path, body] of [['guest', { displayName: 'Jane' }], ['register', account('Jane_9')], ['login', { username: 'Jane_9', password: 'cavalo-bravo-1' }]] as const) {
+      expect(await http(s.url, 'POST', `/auth/${path}`, { body })).toMatchObject({ status: 403, body: { error: { key: 'auth.platform_only' } } });
+    }
+    const res = await http<AuthResponse>(s.url, 'POST', '/auth/platform', { body: { launchToken: 'good-token' } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('set-cookie')).toContain('Path=/deadwood/');
+    await s.close();
+    expect((await http(server.url, 'GET', '/auth/entry')).body).toEqual({ storeUrl: null });
+  });
+
   it('is off by default', async () => {
     expect(await http(server.url, 'POST', '/auth/platform', { body: { launchToken: 'whatever-token' } })).toMatchObject({ status: 503 });
   });
@@ -151,7 +168,9 @@ describe('MaselCorp Games', () => {
 describe('configuration', () => {
   it('refuses to start production without its services, and half-configured integrations', () => {
     expect(() => loadConfig({ NODE_ENV: 'production' })).toThrow('DATABASE_URL, REDIS_URL, ALLOWED_ORIGINS');
-    expect(() => loadConfig({ MASELCORP_API_URL: 'https://x.test' })).toThrow('must be set together');
+    expect(() => loadConfig({ MASEL_API_URL: 'https://x.test' })).toThrow('must be set together');
+    expect(() => loadConfig({ MASEL_REQUIRED: '1' })).toThrow('must be set together');
+    expect(() => loadConfig({ PUBLIC_PATH: 'deadwood' })).toThrow('PUBLIC_PATH');
     expect(() => loadConfig({ ADMIN_TOKEN: 'short' })).toThrow('ADMIN_TOKEN');
     expect(loadConfig({})).toMatchObject({ databaseUrl: null, redisUrl: null, port: 4100 });
   });

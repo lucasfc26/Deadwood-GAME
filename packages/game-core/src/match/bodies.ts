@@ -26,8 +26,8 @@ export function dropBody(m: Match, p: Player): Body | null {
   return body;
 }
 
-/** The only way to die. Leaves a body and updates everything that depends on who is alive. */
-export function kill(m: Match, victim: Player, cause: DeathCause, by: Player | null, scene: { attackerPos?: WorldPos } = {}): Body {
+/** Puts somebody out of the match and updates everything that depends on who is alive. */
+export function fell(m: Match, victim: Player, cause: DeathCause | 'prison', by: Player | null): void {
   cancelActivity(victim);
   dropBody(m, victim);
   victim.alive = false;
@@ -36,18 +36,23 @@ export function kill(m: Match, victim: Player, cause: DeathCause, by: Player | n
   victim.input = { ...victim.input, dx: 0, dy: 0 };
   victim.diedAt = { t: m.now - m.start, round: m.round, cause, by: by?.id ?? null };
   victim.selfDirty = true;
+  audit(m, 'death', by?.id ?? null, victim.id, { cause, x: victim.pos.x, y: victim.pos.y });
+  onDeathForGoals(m, victim, by);
+  ensureHeirloom(m);
+}
+
+/** The only way to die. Leaves a body to be found. */
+export function kill(m: Match, victim: Player, cause: DeathCause, by: Player | null, scene: { attackerPos?: WorldPos } = {}): Body {
+  fell(m, victim, cause, by);
   const body: Body = {
     id: newId(m, 'b'), playerId: victim.id, pos: m.world.nearestFree({ ...victim.pos }), cause, round: m.round, t: m.now - m.start,
     clock: clockAt(m), placeName: placeNameAt(m, victim.pos), stage: 'scene', found: false, finders: new Set(), carriedBy: null, moved: false,
     stashedIn: null, clues: [], relicTaken: false, trades: tradesFor(m, victim.role),
   };
   m.bodies.push(body);
-  if (cause !== 'gallows') m.night.deaths.push(body);
-  if (by && cause !== 'gallows') leaveScene(m, body, by, cause, scene.attackerPos ?? by.pos);
+  m.night.deaths.push(body);
+  if (by) leaveScene(m, body, by, cause, scene.attackerPos ?? by.pos);
   notify(m, victim, 'bad', msg(`notify.you_died_${cause}`), { private: true, icon: 'skull' });
-  audit(m, 'death', by?.id ?? null, victim.id, { cause, x: victim.pos.x, y: victim.pos.y });
-  onDeathForGoals(m, victim, by);
-  ensureHeirloom(m);
   return body;
 }
 
@@ -103,11 +108,11 @@ export function findBody(m: Match, p: Player, body: Body): void {
   if (p.faction !== 'GANG') cue(m, 'scream', body.pos, 16);
 }
 
-/** After the trial the body lies at the cemetery for one more round, then it is buried for good. */
+/** After the trial the body of a victim lies at the cemetery for one more round, then it is buried for good. */
 export function advanceFunerals(m: Match): void {
   for (const b of m.bodies) {
     if (b.stage === 'wake') b.stage = 'gone';
-    else if (b.stage === 'scene' && m.byId.get(b.playerId)?.publiclyDead && (b.found || b.cause === 'gallows')) layAtCemetery(m, b);
+    else if (b.stage === 'scene' && m.byId.get(b.playerId)?.publiclyDead && b.found) layAtCemetery(m, b);
   }
 }
 function layAtCemetery(m: Match, b: Body): void {

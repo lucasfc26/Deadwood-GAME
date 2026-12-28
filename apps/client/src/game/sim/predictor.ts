@@ -18,7 +18,6 @@ export type MoveFn = (pos: WorldPos, dir: Vec2, speed: number, dtMs: number) => 
 export interface Steering {
   dx: number;
   dy: number;
-  run: boolean;
 }
 
 const HISTORY = 256;
@@ -118,7 +117,6 @@ export interface PredictorStats {
 export class Predictor {
   private readonly inDx = new Float64Array(HISTORY);
   private readonly inDy = new Float64Array(HISTORY);
-  private readonly inRun = new Uint8Array(HISTORY);
   private readonly inSeq = new Int32Array(HISTORY).fill(-1);
   /** Predicted position after each client tick. */
   private readonly outX = new Float64Array(HISTORY);
@@ -139,7 +137,7 @@ export class Predictor {
   private frozen = false;
   private skipped = false;
   private readonly offset = new TickOffset();
-  private readonly steer: Steering = { dx: 0, dy: 0, run: false };
+  private readonly steer: Steering = { dx: 0, dy: 0 };
   /** True for the frame in which the position jumped (stairs, teleport): camera and effects may want to cut. */
   snapped = false;
   readonly stats: PredictorStats = { error: 0, errorMax: 0, errorSum: 0, corrections: 0, snaps: 0, snapshots: 0, offset: 0 };
@@ -147,7 +145,7 @@ export class Predictor {
   constructor(
     private readonly move: MoveFn,
     start: WorldPos,
-    private readonly speedOf: (run: boolean) => number = (run) => (run ? SIM.RUN_SPEED : SIM.WALK_SPEED),
+    private readonly speedOf: () => number = () => SIM.WALK_SPEED,
   ) {
     this.prev = { ...start };
     this.cur = { ...start };
@@ -175,9 +173,6 @@ export class Predictor {
   }
   get moving(): boolean {
     return (this.steer.dx !== 0 || this.steer.dy !== 0) && !this.frozen;
-  }
-  get running(): boolean {
-    return this.moving && this.steer.run;
   }
   /** Direction of the last step. */
   get steering(): Readonly<Steering> {
@@ -209,11 +204,9 @@ export class Predictor {
 
   private step(sample: (out: Steering) => void, send: (input: MoveInput) => void): void {
     const s = this.steer;
-    const wasRun = s.run;
     const wasDx = s.dx;
     const wasDy = s.dy;
     s.dx = s.dy = 0;
-    s.run = false;
     sample(s);
     // Both ends must simulate the very same numbers: quantise before storing and sending.
     s.dx = Math.round(s.dx * 1000) / 1000;
@@ -223,17 +216,18 @@ export class Predictor {
     this.inSeq[i] = seq;
     this.inDx[i] = s.dx;
     this.inDy[i] = s.dy;
-    this.inRun[i] = s.run ? 1 : 0;
 
     const still = s.dx === 0 && s.dy === 0;
     this.stillTicks = still ? this.stillTicks + 1 : 0;
-    const changed = wasDx !== s.dx || wasDy !== s.dy || wasRun !== s.run;
+    const changed = wasDx !== s.dx || wasDy !== s.dy;
     if (changed || this.stillTicks <= STOP_REPEATS || this.stillTicks % IDLE_HEARTBEAT === 0 || this.skipped) {
       this.skipped = false;
-      send({ seq, dx: s.dx, dy: s.dy, run: s.run });
+      send({ seq, dx: s.dx, dy: s.dy });
     }
     this.prev = this.cur;
     if (!this.frozen) this.cur = this.simulate(this.cur, seq);
+    // Between two floors there is nothing to interpolate.
+    if (this.cur.level !== this.prev.level) this.prev = this.cur;
     this.outX[i] = this.cur.x;
     this.outY[i] = this.cur.y;
   }
@@ -243,7 +237,7 @@ export class Predictor {
     if (a === b) return true;
     const i = this.inputIndex(a);
     const j = this.inputIndex(b);
-    return i >= 0 && j >= 0 && this.inDx[i] === this.inDx[j] && this.inDy[i] === this.inDy[j] && this.inRun[i] === this.inRun[j];
+    return i >= 0 && j >= 0 && this.inDx[i] === this.inDx[j] && this.inDy[i] === this.inDy[j];
   }
 
   /** Did the server end this tick where the prediction said, within the rounding of the message? */
@@ -268,7 +262,7 @@ export class Predictor {
     const dx = this.inDx[i]!;
     const dy = this.inDy[i]!;
     if (dx === 0 && dy === 0) return from;
-    return this.move(from, { x: dx, y: dy }, this.speedOf(this.inRun[i] === 1), SIM.TICK_MS);
+    return this.move(from, { x: dx, y: dy }, this.speedOf(), SIM.TICK_MS);
   }
 
   /** Returns false for stale or duplicated snapshots. */
@@ -315,6 +309,7 @@ export class Predictor {
       // Nothing to replay (local server): keep gliding through the current step instead of ending it early.
       prev = { x: this.prev.x + cur.x - this.cur.x, y: this.prev.y + cur.y - this.cur.y, level: cur.level };
     }
+    if (prev.level !== cur.level) prev = cur;
     this.prev = prev;
     this.cur = cur;
 

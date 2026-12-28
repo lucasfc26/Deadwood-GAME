@@ -12,10 +12,10 @@ De 4 a 12 jogadores. Cada um recebe um ofício secreto, que pertence à **Cidade
 | 4 | 2/1/1 | 2/1/1 |
 | 5 | 3/1/1 | 3/1/1 |
 | 6 | 4/1/1 | 3/1/2 |
-| 7 | 4/1/2 | 4/1/2 |
+| 7 | 4/2/1 | 4/1/2 |
 | 8 | 4/2/2 | 4/2/2 |
 | 9 | 5/2/2 | 4/2/3 |
-| 10 | 6/2/2 | 5/2/3 |
+| 10 | 5/3/2 | 5/2/3 |
 | 11 | 6/3/2 | 5/3/3 |
 | 12 | 7/3/2 | 5/3/4 |
 
@@ -36,7 +36,7 @@ O bando sempre tem pelo menos um ofício capaz de matar. Com menos de três fora
 | Dia | 180 s | Recados, conversas, investigação. |
 | Noite | 120 s | Visão curta. É quando o bando age. |
 | Amanhecer | 30 s | Venenos e investigações se resolvem; sai o jornal. |
-| Discussão | 100 s | Todos são levados ao círculo. Acusações e, depois, defesas de 20 s. |
+| Discussão | 100 s | Todos são levados à delegacia. Acusações e, depois, defesas de 20 s. |
 | Votação | 35 s | Fecha antes, 1,5 s depois do último voto. |
 | Resolução | 14 s | Últimas palavras e veredito. |
 
@@ -50,7 +50,10 @@ ao anoitecer. O único teletransporte do jogo é a reunião do julgamento, que c
 - Paredes escondem. Portas abertas e janelas deixam ver.
 - O identificador de uma silhueta muda para cada observador e a cada noite: não dá para comparar anotações.
 - Quem se esconde só é notado de muito perto.
-- Não se corre algemado, preparando uma habilidade ou carregando um corpo.
+
+## Andar
+
+Não existe corrida: todos andam na mesma velocidade, 4,65 passos por segundo, inclusive algemados e quem carrega um corpo.
 
 ## Rastros
 
@@ -71,6 +74,25 @@ parede e com o caminho livre. Andar interrompe a ação.
 - **Clínica:** cura veneno enquanto houver estoque (um frasco por rodada, mais um a cada seis jogadores).
 - **Ferreiro:** troca a sola das botas e corta algemas.
 - **Cemitério:** o corpo achado é velado ali por uma rodada e depois enterrado.
+
+### Andar, sentar e se esconder
+
+- **Escadas:** basta andar contra os degraus, ou clicar neles. Não há botão.
+- **Assentos:** quem senta fica no assento de verdade; cada um comporta uma pessoa. Andar levanta.
+- **Esconderijos** (feno, armário, caixão, confessionário, cova): quem entra some da tela, e só quem chega bem perto o nota.
+  Andar, ou usar o esconderijo de novo, tira de lá.
+
+### Seta amarela
+
+O recado pendente é indicado por uma seta e uma trilha que seguem o caminho a pé, por um contorno amarelo no próximo objeto ou
+porta e por uma marca no mapa. Só o dono do recado vê isso. As dicas do topo da tela podem ser desligadas nas configurações.
+
+## Bots
+
+- O anfitrião os adiciona e remove no lobby. O nome começa sempre com "Bot" e eles nunca viram anfitrião.
+- Sabem apenas o que um jogador na mesma posição saberia: recebem as mesmas mensagens filtradas.
+- Uma sala sem nenhuma pessoa é encerrada, mesmo com bots.
+- Quando há uma só pessoa na partida, os bots não usam habilidades contra ela na primeira rodada.
 
 ## Combate e proteção
 
@@ -96,6 +118,8 @@ Até o jornal sair, uma morte é segredo. Mandar uma carta para um morto não re
 
 ## Julgamento
 
+Acontece no salão da delegacia, diante das celas, da reunião ao veredito.
+
 1. **Reunião** (3 s).
 2. **Acusações:** uma por pessoa. Os três mais acusados vão a votação.
 3. **Defesa:** só o acusado da vez fala no canal do julgamento. Ele pode encerrar antes.
@@ -107,6 +131,16 @@ Até o jornal sair, uma morte é segredo. Mandar uma carta para um morto não re
 - **Empate:** ninguém é condenado, ou há um único segundo turno entre os empatados. Novo empate absolve.
 - **Sem acusação** não há votação, exceto no modo obrigatório, em que todos os vivos viram candidatos e não há defesas.
 - **Voto secreto:** só a contagem é divulgada, inclusive depois do veredito. Cada um vê apenas o próprio voto.
+
+### Preso
+
+- O condenado fica **trancado numa cela até o fim da partida**. A porta não abre para ninguém.
+- Conta como fora do jogo: não vota, não age e não entra na contagem de vitória.
+- Não deixa corpo, então não há o que examinar, carregar ou saquear.
+- Quem entra na delegacia e tem visão da cela vê o preso. O fantasma dele sai de onde ele estava e passeia pela cidade.
+- Se a regra de fantasmas estiver desligada, o jogador assiste de dentro da cela.
+
+Quem é morto por outro jogador não vai para a cela: deixa um corpo, como sempre.
 
 ## Conversa
 

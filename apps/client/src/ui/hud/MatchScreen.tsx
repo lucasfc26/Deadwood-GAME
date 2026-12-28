@@ -1,5 +1,5 @@
 import { COSMETICS_BY_ID } from '@deadwood/game-data';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../../i18n';
 import { useMatch, useSession, useSettings, useUi } from '../../state';
 import { useSeats } from '../colors';
@@ -10,6 +10,7 @@ import { sfx, useServices } from '../services';
 import { ownedOf } from '../wardrobe';
 import { AbilityBar, BusyRing, isTyping, TargetingBanner } from './AbilityBar';
 import { Chat } from './Chat';
+import { Coach, GuideArrow } from './Coach';
 import { Dawn } from './Dawn';
 import { MapPanel, Minimap } from './Minimap';
 import { AbilitiesPanel, Dock, InfoPanel, InventoryPanel, NotebookPanel } from './Panels';
@@ -25,10 +26,20 @@ function HoverPrompt() {
   const hover = useMatch((s) => s.hover);
   const targeting = useMatch((s) => s.targeting);
   const seat = useSeats();
+  const { game } = useServices();
+  const box = useRef<HTMLDivElement>(null);
+  const shown = hover !== null && targeting === null;
+  // The camera moves on every frame and so must the prompt: React only decides what it says.
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const move = ({ x, y }: { x: number; y: number }) => { if (box.current) box.current.style.transform = `translate(${x}px, ${y}px)`; };
+    move(game.hoverAt.value);
+    return game.hoverAt.subscribe(move);
+  }, [game, shown]);
   if (!hover || targeting) return null;
   const who = hover.kind === 'player' ? seat(hover.id) : null;
   return (
-    <div className={`prompt ${hover.inRange ? '' : 'is-far'}`} style={{ transform: `translate(${Math.round(hover.screen.x)}px, ${Math.round(hover.screen.y)}px)` }} role="status">
+    <div ref={box} className={`prompt ${hover.inRange ? '' : 'is-far'}`} role="status">
       <span className="prompt-box">{hover.inRange ? <kbd>E</kbd> : <Icon name="footprint" />}<span>{who ? <b>{who.player.name}</b> : null}{t(hover.labelKey)}{hover.inRange ? null : <small>{t('hud.closer')}</small>}</span></span>
     </div>
   );
@@ -69,6 +80,7 @@ export default function MatchScreen() {
   const targeting = useMatch((s) => s.targeting);
   const trial = useMatch((s) => s.trial);
   const alive = useMatch((s) => s.self?.alive ?? true);
+  const jailed = useMatch((s) => s.players.some((p) => p.id === s.you && p.cell !== undefined));
   const finished = useMatch((s) => s.phase?.phase === 'FINISHED');
   const depth = useSignal(overlayDepth);
   const [typing, setTyping] = useState(false);
@@ -119,10 +131,11 @@ export default function MatchScreen() {
   return (
     <main className={`match ${trial ? 'in-trial' : ''} ${alive ? '' : 'is-ghost'} ${targeting ? 'is-aiming' : ''}`}>
       <div ref={world} className="world" />
+      <GuideArrow />
       <HoverPrompt />
       <div className="hud">
         <div className="hud-tl"><RolePanel /></div>
-        <div className="hud-top"><PhasePlate />{alive || finished ? null : <p className="ghost-note"><Icon name="skull" />{t('hud.ghostNote')}</p>}</div>
+        <div className="hud-top"><PhasePlate /><Coach />{alive || finished ? null : <p className="ghost-note"><Icon name={jailed ? 'handcuffs' : 'skull'} />{t(jailed ? 'hud.jailNote' : 'hud.ghostNote')}</p>}</div>
         <div className="hud-tr">{trial ? <TrialPanel /> : <Minimap />}<Toasts /></div>
         <div className="hud-bl"><Chat inputRef={chatInput} docked={trial !== null} /></div>
         <div className="hud-bottom"><TargetingBanner /><BusyRing />{trial ? null : <AbilityBar />}</div>

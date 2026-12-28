@@ -35,7 +35,7 @@ export const WEATHERS = ['clear', 'windy', 'dusty', 'rain'] as const;
 export type Weather = (typeof WEATHERS)[number];
 
 export const ANIMS = [
-  'idle', 'walk', 'run', 'interact', 'open_door', 'sit', 'talk', 'inspect', 'carry', 'hit', 'death', 'vote',
+  'idle', 'walk', 'interact', 'open_door', 'sit', 'talk', 'inspect', 'carry', 'hit', 'death', 'vote',
   'celebrate', 'suspicious',
 ] as const;
 export type AnimId = (typeof ANIMS)[number];

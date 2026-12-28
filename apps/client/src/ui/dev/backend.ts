@@ -4,7 +4,7 @@ import { Rng, type Appearance, type GameMode, type RoleId } from '@deadwood/shar
 import { NetError, newNonce, type AckEvent, type Command, type ConnectionStatus, type RestApi, type SocketApi } from '../../net';
 import { LocalMatch, type Emit } from './localMatch';
 
-export type Fault = 'offline' | 'slow' | 'error' | 'empty' | 'anonymous' | 'password' | null;
+export type Fault = 'store' | 'offline' | 'slow' | 'error' | 'empty' | 'anonymous' | 'password' | null;
 const NAMES = ['Lucas', 'Josefa', 'Tião', 'Marlene', 'Zé Pólvora', 'Conceição', 'Raimundo', 'Dalva', 'Américo', 'Ivone', 'Baltazar', 'Nair'];
 const rng = new Rng('dev-cast');
 export const CAST = NAMES.map((name, i) => ({ id: `p${i}`, name, level: 1 + ((i * 5) % 17), appearance: i === 0 ? ({ ...DEFAULT_APPEARANCE } as Appearance) : randomAppearance(rng) }));
@@ -31,7 +31,7 @@ export class DevBackend {
     const settings = { ...defaultSettings(mode), maxPlayers: Math.max(8, members) };
     return {
       id: 'r1', code: 'K7RQ2', name: 'Saloon do Lucas', isPublic: true, hasPassword: false, hostId: host ? 'p0' : 'p1', status: 'lobby', createdAt: Date.now(), settings,
-      members: CAST.slice(0, members).map((c, i) => ({ id: c.id, name: c.name, level: c.level, appearance: c.appearance, ready: i % 3 !== 2, connected: i !== 4, isHost: c.id === (host ? 'p0' : 'p1') })),
+      members: CAST.slice(0, members).map((c, i) => ({ id: c.id, name: c.name, level: c.level, appearance: c.appearance, ready: i % 3 !== 2, connected: i !== 4, isHost: c.id === (host ? 'p0' : 'p1'), isBot: false })),
     };
   }
   setRoom(room: RoomState | null): void { this.room = room; this.emit('room:state', room); }
@@ -58,6 +58,7 @@ export class DevBackend {
   private readonly auth = (): AuthResponse => ({ user: this.me, socketToken: 'dev' });
 
   readonly rest: RestApi = {
+    entry: () => later({ storeUrl: this.fault === 'store' ? 'https://games.maselcorp.com.br' : null }),
     register: (b) => this.answer(() => { this.me = { ...this.me, displayName: b.displayName, username: b.username, isGuest: false }; return this.auth(); }),
     login: () => (this.fault === 'password' ? later(null).then(() => { throw new NetError({ key: 'auth.bad_credentials' }, 401); }) : this.answer(this.auth)),
     guest: (b) => this.answer(() => { this.me = { ...this.me, displayName: b.displayName, username: null, isGuest: true }; return this.auth(); }),
@@ -119,6 +120,10 @@ export class DevBackend {
       case 'room:ready': if (room) this.setRoom({ ...room, members: room.members.map((m) => (m.id === 'p0' ? { ...m, ready: body.ready ?? false } : m)) }); break;
       case 'room:settings': if (room && body.settings) this.setRoom({ ...room, settings: body.settings }); break;
       case 'room:kick': if (room) this.setRoom({ ...room, members: room.members.filter((m) => m.id !== body.playerId) }); break;
+      case 'room:add_bots': if (room) {
+        const free = CAST.filter((c) => !room.members.some((m) => m.id === c.id)).slice(0, Math.min((raw as { count: number }).count, room.settings.maxPlayers - room.members.length));
+        this.setRoom({ ...room, members: [...room.members, ...free.map((c) => ({ ...c, name: `Bot ${c.name}`, level: 1, ready: true, connected: true, isHost: false, isBot: true }))] });
+      } break;
       case 'room:transfer': if (room && body.playerId) this.setRoom({ ...room, hostId: body.playerId, members: room.members.map((m) => ({ ...m, isHost: m.id === body.playerId })) }); break;
       case 'room:appearance': if (room && body.appearance) { const a = body.appearance; this.setRoom({ ...room, members: room.members.map((m) => (m.id === 'p0' ? { ...m, appearance: a } : m)) }); } break;
       case 'room:start': if (room) { this.setRoom({ ...room, status: 'playing' }); this.newMatch({ players: room.members.length, seed: String(Date.now()) }).go(this.emit, { frozen: false, auto: this.auto }); } break;

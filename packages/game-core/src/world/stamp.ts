@@ -71,6 +71,6 @@ export function transposeTown(map: TownMap): TownMap {
     stairs: map.stairs.map((s) => ({ ...s, bottom: swap(s.bottom), top: swap(s.top) })),
     areas: map.areas.map(swapRect),
     spawns: map.spawns.map(swap),
-    trial: { center: swap(map.trial.center), seats: map.trial.seats.map(swap), stand: swap(map.trial.stand) },
+    plaza: swap(map.plaza),
   };
 }

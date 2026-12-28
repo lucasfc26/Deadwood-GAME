@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
-import { defaultSettings } from '@deadwood/game-data';
+import { BOT_NAMES, defaultSettings, randomAppearance } from '@deadwood/game-data';
 import type { ChatMessage, CreateRoomCmd, JoinRoomCmd, RoomSettingsCmd, RoomState, RoomSummary } from '@deadwood/protocol';
-import { SIM, type MatchSettings, type PlayerId } from '@deadwood/shared';
+import { Rng, SIM, type MatchSettings, type PlayerId } from '@deadwood/shared';
 import { AccountsService } from '../accounts/accounts.service.js';
 import { hashPassword, verifyPassword } from '../auth/passwords.js';
 import { ThrottleService } from '../auth/throttle.service.js';
@@ -15,7 +15,7 @@ import { GameService } from '../game/game.service.js';
 import type { MatchHost, MatchSink } from '../game/match-host.js';
 import { levelProgress } from '../progression/progression.js';
 import { ConnectionsService } from '../websocket/connections.service.js';
-import { roomState, roomSummary, type Member, type Room } from './room.js';
+import { people, roomState, roomSummary, type Member, type Room } from './room.js';
 
 const log = createLog('rooms');
 
@@ -169,7 +169,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     const connected = this.connections.get(userId) !== undefined;
     return {
       id: userId, name: user.displayName, level: levelProgress(user.xp).level, appearance: user.appearance, ready: false, connected,
-      synced: connected, disconnectedAt: connected ? null : Date.now(), platformId: user.platformId,
+      synced: connected, disconnectedAt: connected ? null : Date.now(), platformId: user.platformId, isBot: false,
     };
   }
   private enter(room: Room, member: Member): void {
@@ -195,7 +195,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     room.members.delete(userId);
     this.byUser.delete(userId);
     room.match?.setConnected(userId, false);
-    if (room.members.size === 0) {
+    if (people(room).length === 0) {
       this.dispose(room, 'empty');
       return;
     }
@@ -204,7 +204,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
   }
   /** Longest-standing connected member first. */
   private promote(room: Room): void {
-    const others = [...room.members.values()].filter((m) => m.id !== room.hostId);
+    const others = people(room).filter((m) => m.id !== room.hostId);
     const next = others.find((m) => m.connected) ?? others[0];
     if (!next) return;
     room.hostId = next.id;
@@ -231,16 +231,35 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
   kick(userId: PlayerId, targetId: PlayerId): void {
     const room = this.hosted(userId);
     this.assertLobby(room);
-    if (targetId === userId || !room.members.has(targetId)) throw new AppError(404, 'room.unknown_player');
+    const target = room.members.get(targetId);
+    if (targetId === userId || !target) throw new AppError(404, 'room.unknown_player');
+    if (target.isBot) return this.remove(room, targetId);
     room.kicked.set(targetId, Date.now() + ROOM_LIMITS.kickMs);
     this.connections.send(targetId, 'room:closed', { reason: { key: 'room.kicked' } });
     this.connections.send(targetId, 'room:state', null);
     this.remove(room, targetId);
   }
+  addBots(userId: PlayerId, count: number): void {
+    const room = this.hosted(userId);
+    this.assertLobby(room);
+    const seats = Math.min(count, room.settings.maxPlayers - room.members.size);
+    if (seats <= 0) throw new AppError(409, 'room.full');
+    const taken = new Set([...room.members.values()].map((m) => m.name));
+    const rng = new Rng(randomToken(12));
+    // As many names as a room has seats, so there is always one left.
+    for (const name of rng.shuffle(BOT_NAMES.filter((n) => !taken.has(n))).slice(0, seats)) {
+      // A UUID like any account: finished matches are stored with it, linked to nobody.
+      const id = randomUUID();
+      room.members.set(id, {
+        id, name, level: 1, appearance: randomAppearance(rng), ready: true, connected: true, synced: false, disconnectedAt: null, platformId: null, isBot: true,
+      });
+    }
+    this.changed(room);
+  }
   transfer(userId: PlayerId, targetId: PlayerId): void {
     const room = this.hosted(userId);
     const target = room.members.get(targetId);
-    if (!target || targetId === userId) throw new AppError(404, 'room.unknown_player');
+    if (!target || target.isBot || targetId === userId) throw new AppError(404, 'room.unknown_player');
     if (!target.connected) throw new AppError(409, 'room.player_offline');
     room.hostId = targetId;
     this.changed(room);
@@ -279,7 +298,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     for (const m of [...room.members.values()]) if (!m.connected) this.remove(room, m.id);
     const match = this.game.start({
       roomCode: room.code, roomName: room.name, settings: room.settings, sink: this.sinkFor(room),
-      players: present.map(({ id, name, appearance, platformId }) => ({ id, name, appearance, platformId })),
+      players: present.map(({ id, name, appearance, platformId, isBot }) => ({ id, name, appearance, platformId, isBot })),
       onFinished: (result) => {
         room.match = null;
         room.lastResult = result;
@@ -325,14 +344,14 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
   private toLobby(room: Room): void {
     room.status = 'lobby';
     room.lastResult = null;
-    for (const member of room.members.values()) member.ready = false;
+    for (const member of room.members.values()) member.ready = member.isBot;
     this.changed(room);
     void this.refreshLevels(room);
   }
   /** The match that just ended changed levels. Cosmetic information, so it may arrive a moment later. */
   private async refreshLevels(room: Room): Promise<void> {
     try {
-      for (const member of [...room.members.values()]) {
+      for (const member of people(room)) {
         const { level } = await this.accounts.me(member.id);
         member.level = level;
       }
@@ -400,7 +419,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
 
   private changed(room: Room): void {
     room.activeAt = Date.now();
-    const deserted = ![...room.members.values()].some((m) => m.connected);
+    const deserted = !people(room).some((m) => m.connected);
     room.desertedAt = deserted ? room.desertedAt ?? Date.now() : null;
     this.broadcast(room);
   }
@@ -432,7 +451,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
       }
       const host = room.members.get(room.hostId);
       const silent = host?.disconnectedAt != null && at - host.disconnectedAt > ROOM_LIMITS.hostGraceMs;
-      if (silent && [...room.members.values()].some((m) => m.connected)) {
+      if (silent && people(room).some((m) => m.connected)) {
         this.promote(room);
         this.changed(room);
       }

@@ -1,6 +1,6 @@
 import type { ChatChannel, GameStart, PhaseInfo, ServerEvent, ServerEvents, Snapshot } from '@deadwood/protocol';
 import type { Facing, Msg, TownMap } from '@deadwood/shared';
-import type { ArtBaker, AudioDirector, CreateGameView, GameView, MusicMood, TownArt } from '../contracts';
+import type { ArtBaker, AudioDirector, CreateGameView, GameView, GuideMark, MusicMood, TownArt } from '../contracts';
 import { t } from '../i18n';
 import { serverClock, type AckEvent, type Command, type RestApi, type SocketApi } from '../net';
 import { reducedMotion, useMatch, useRoom, useSession, useSettings, useUi, type Targeting } from '../state';
@@ -23,6 +23,8 @@ interface Deps {
   loadView(): Promise<CreateGameView>;
 }
 
+/** Six at the table: enough for two sides, few enough to follow. */
+const PRACTICE_BOTS = 5;
 const INDOOR_KINDS = new Set(['saloon', 'sheriff_office', 'bank', 'hotel', 'clinic', 'church', 'warehouse', 'blacksmith', 'residence']);
 
 export function moodFor(phase: PhaseInfo['phase'], winners?: readonly string[]): MusicMood {
@@ -44,6 +46,9 @@ export class GameClient {
   /** End of the current busy action, in server time. Drives the progress ring without a React render. */
   readonly busyUntil = new Signal(0);
   readonly minimap = new Signal<MinimapData | null>(null);
+  /** Position of the prompt and of the errand arrow, on every frame. */
+  readonly hoverAt = new Signal({ x: 0, y: 0 });
+  readonly guide = new Signal<GuideMark | null>(null);
   /** Painted town, once baked. Kept after the match for the replay screen. */
   readonly town = new Signal<TownView | null>(null);
 
@@ -190,6 +195,13 @@ export class GameClient {
     this.deps.audio.setMood('menu');
   }
 
+  /** A private match against bots, started at once: the shortest way to learn the game. */
+  async practice(): Promise<void> {
+    if (!(await this.command('room:create', { name: t('practice.room'), isPublic: false, mode: 'story' }))) return;
+    if (!(await this.command('room:add_bots', { count: PRACTICE_BOTS }))) return;
+    await this.command('room:start', {});
+  }
+
   /** Mounts the renderer in `parent`; the returned function removes it. */
   attachView(parent: HTMLElement): () => void {
     const token = ++this.viewToken;
@@ -203,6 +215,8 @@ export class GameClient {
           interact: (cmd) => { void this.command('player:interact', cmd); },
           useAbility: (cmd) => { this.setTargeting(null); void this.command('ability:use', cmd); },
           onHover: (h) => useMatch.getState().setHover(h),
+          onHoverMove: (x, y) => this.hoverAt.set({ x, y }),
+          onGuide: (mark) => this.guide.set(mark),
           onPlaceChanged: (p) => { useMatch.getState().setPlace(p); this.updateAmbience(); },
           onMinimap: (d) => {
             this.minimap.set(d);

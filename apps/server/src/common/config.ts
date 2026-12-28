@@ -23,9 +23,13 @@ const EnvSchema = z.object({
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),
   LOG_FORMAT: optional(z.enum(['json', 'pretty'])),
   AUTH_RATE_MULTIPLIER: z.coerce.number().min(1).max(1000).default(1),
-  MASELCORP_API_URL: optional(z.url()),
-  MASELCORP_CLIENT_ID: optional(z.string()),
-  MASELCORP_CLIENT_SECRET: optional(z.string()),
+  /** Folder of the public address where the game lives, e.g. /deadwood/. Keeps the session cookie away from its neighbours. */
+  PUBLIC_PATH: z.string().regex(/^\/([\w-]+\/)*$/, 'PUBLIC_PATH starts and ends with a slash').default('/'),
+  MASEL_API_URL: optional(z.url()),
+  MASEL_CLIENT_ID: optional(z.string()),
+  MASEL_CLIENT_SECRET: optional(z.string()),
+  /** Only people who come from the store may enter: no guests and no accounts of our own. */
+  MASEL_REQUIRED: optional(flag),
 });
 
 export interface PlatformConfig {
@@ -43,6 +47,7 @@ export interface AppConfig {
   allowedOrigins: string[];
   trustProxy: number;
   cookieSecure: boolean;
+  publicPath: string;
   sessionTtlSeconds: number;
   socketTokenTtlSeconds: number;
   adminToken: string | null;
@@ -51,6 +56,7 @@ export interface AppConfig {
   /** Load tests start many guests from one address; keep at 1 in production. */
   authRateMultiplier: number;
   platform: PlatformConfig | null;
+  platformRequired: boolean;
 }
 
 /** DI token. */
@@ -69,9 +75,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     const missing = (['DATABASE_URL', 'REDIS_URL', 'ALLOWED_ORIGINS'] as const).filter((k) => !e[k]);
     if (missing.length > 0) throw new Error(`Missing in production: ${missing.join(', ')}`);
   }
-  const platformParts = [e.MASELCORP_API_URL, e.MASELCORP_CLIENT_ID, e.MASELCORP_CLIENT_SECRET];
-  if (platformParts.some(Boolean) && !platformParts.every(Boolean)) {
-    throw new Error('MASELCORP_API_URL, MASELCORP_CLIENT_ID and MASELCORP_CLIENT_SECRET must be set together');
+  const platformParts = [e.MASEL_API_URL, e.MASEL_CLIENT_ID, e.MASEL_CLIENT_SECRET];
+  if ((platformParts.some(Boolean) || e.MASEL_REQUIRED) && !platformParts.every(Boolean)) {
+    throw new Error('MASEL_API_URL, MASEL_CLIENT_ID and MASEL_CLIENT_SECRET must be set together');
   }
   return {
     env: e.NODE_ENV,
@@ -83,15 +89,17 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     allowedOrigins: (e.ALLOWED_ORIGINS ?? '').split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean),
     trustProxy: e.TRUST_PROXY,
     cookieSecure: e.COOKIE_SECURE ?? isProduction,
+    publicPath: e.PUBLIC_PATH,
     sessionTtlSeconds: e.SESSION_DAYS * 86_400,
     socketTokenTtlSeconds: 300,
     adminToken: e.ADMIN_TOKEN ?? null,
     logLevel: e.LOG_LEVEL,
     logFormat: e.LOG_FORMAT ?? (isProduction ? 'json' : 'pretty'),
     authRateMultiplier: e.AUTH_RATE_MULTIPLIER,
-    platform: e.MASELCORP_API_URL && e.MASELCORP_CLIENT_ID && e.MASELCORP_CLIENT_SECRET
-      ? { apiUrl: e.MASELCORP_API_URL.replace(/\/$/, ''), clientId: e.MASELCORP_CLIENT_ID, clientSecret: e.MASELCORP_CLIENT_SECRET }
+    platform: e.MASEL_API_URL && e.MASEL_CLIENT_ID && e.MASEL_CLIENT_SECRET
+      ? { apiUrl: e.MASEL_API_URL.replace(/\/$/, ''), clientId: e.MASEL_CLIENT_ID, clientSecret: e.MASEL_CLIENT_SECRET }
       : null,
+    platformRequired: e.MASEL_REQUIRED ?? false,
   };
 }
 

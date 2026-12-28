@@ -4,6 +4,8 @@ import type { GameResult, GameStart, PhaseInfo, ProfileResponse, Snapshot } from
 import { ROLE_IDS, SIM } from '@deadwood/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { realEngine, type EngineFactory } from '../src/game/engine.js';
+import { GameService } from '../src/game/game.service.js';
+import type { MatchHost } from '../src/game/match-host.js';
 import { STORE, type Store } from '../src/persistence/store.js';
 import { http, lobby, reconnect, startServer, until, type TestClient, type TestServer } from './harness.js';
 
@@ -47,13 +49,13 @@ class Autopilot {
   private step(snap: Snapshot): void {
     const { you } = snap;
     if (this.path.length === 0 && Math.random() < 0.2) {
-      const target = snap.actors[0] ?? this.world.map.trial.center;
+      const target = snap.actors[0] ?? this.world.map.plaza;
       this.path = this.world.findPath(you, { x: target.x, y: target.y, level: 0 }) ?? [];
     }
     while (this.path[0] && Math.hypot(this.path[0].x - you.x, this.path[0].y - you.y) < 1.2) this.path.shift();
     const next = this.path[0];
     const d = next ? Math.hypot(next.x - you.x, next.y - you.y) : 1;
-    this.client.socket.emit('player:move', { seq: ++this.seq, dx: next ? (next.x - you.x) / d : 0, dy: next ? (next.y - you.y) / d : 0, run: false });
+    this.client.socket.emit('player:move', { seq: ++this.seq, dx: next ? (next.x - you.x) / d : 0, dy: next ? (next.y - you.y) / d : 0 });
 
     const prey = snap.actors.find((a) => Math.hypot(a.x - you.x, a.y - you.y) < 2);
     const self = this.client.last('game:self') ?? this.start.self;
@@ -151,4 +153,19 @@ describe('a whole match over the wire, with the real rules', () => {
     expect(profile.body.history[0]).toMatchObject({ matchId: result.matchId, role: mine?.role, won: mine?.won, players: 12 });
     expect(profile.body.me.dollars).toBeGreaterThanOrEqual(mine?.rewards.dollars ?? Infinity);
   }, 40_000);
+
+  it('is played by one person and seven bots who walk about and use things', async () => {
+    server = await startServer({ engine: accelerated(2) });
+    const { host } = await lobby(server.url, 1);
+    await host.send('room:settings', { settings: shortMatch() });
+    expect(await host.send('room:add_bots', { count: 7 })).toEqual({ ok: true });
+    expect(await host.send('room:start')).toEqual({ ok: true });
+    const start = await host.waitFor('game:start');
+    expect(start.players).toHaveLength(8);
+    // Enough to see that they are alive; the rules package plays whole matches with them.
+    const { audit } = [...(server.app.get(GameService) as unknown as { running: Map<string, { host: MatchHost }> }).running.values()][0]!.host;
+    await until(() => audit.filter((e) => e.type === 'interact' && e.actor !== host.id).length >= 3, 20_000, 'bots using things');
+    const seen = host.all('game:players').at(-1) ?? start.players;
+    expect(seen.every((p) => p.connected)).toBe(true);
+  }, 30_000);
 });

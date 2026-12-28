@@ -53,9 +53,9 @@ describe('commands', () => {
     for (const raw of [null, undefined, 'text', 7, []]) {
       expect(await host.socket.timeout(2000).emitWithAck('vote:cast', raw)).toEqual(failure('error.invalid_payload'));
     }
-    host.socket.emit('player:move', { seq: 1, dx: 50, dy: Number.NaN, run: true });
+    host.socket.emit('player:move', { seq: 1, dx: 50, dy: Number.NaN });
     host.socket.emit('vote:cast'); // no payload, no ack
-    host.socket.emit('player:move', { seq: 2, dx: 1, dy: 0, run: false });
+    host.socket.emit('player:move', { seq: 2, dx: 1, dy: 0 });
     await until(() => engine.made[0]?.inputs.get(host.id)?.seq === 2);
     expect(engine.made[0]?.commands).toHaveLength(0);
   });

@@ -9,8 +9,11 @@ import { App } from './ui/App';
 import { GameClient } from './ui/gameClient';
 import { ServicesProvider, type Services } from './ui/services';
 
-const rest = createRestClient();
+// "/", or the folder this page is served from: see vite.config.ts.
+const home = import.meta.env.BASE_URL;
+const rest = createRestClient(`${home}api`);
 const socket = createSocketClient({
+  path: `${home}socket.io`,
   async getToken(refresh) {
     const { socketToken, signIn } = useSession.getState();
     if (!refresh && socketToken) return socketToken;

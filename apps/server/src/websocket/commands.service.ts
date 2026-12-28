@@ -52,6 +52,7 @@ export class CommandsService {
       'room:appearance': ({ userId }, data) => cosmetics.saveAppearance(userId, data.appearance),
       'room:settings': ({ userId }, data) => rooms.settings(userId, data),
       'room:kick': ({ userId }, data) => rooms.kick(userId, data.playerId),
+      'room:add_bots': ({ userId }, data) => rooms.addBots(userId, data.count),
       'room:transfer': ({ userId }, data) => rooms.transfer(userId, data.playerId),
       'room:start': ({ userId }) => rooms.start(userId),
       'room:close': ({ userId }) => rooms.close(userId),

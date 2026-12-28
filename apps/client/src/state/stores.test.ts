@@ -104,14 +104,14 @@ describe('match', () => {
     s().setPhase(phase('NIGHT'));
     expect(s().targeting).toBeNull();
   });
-  it('does not notify for a hover that did not move', () => {
-    const hover = (x: number) => part<Parameters<ReturnType<typeof s>['setHover']>[0]>({ id: 'door', inRange: true, labelKey: 'k', screen: { x, y: 0 } });
-    s().setHover(hover(10));
+  it('does not notify for a hover that says the same', () => {
+    const hover = (inRange: boolean) => part<Parameters<ReturnType<typeof s>['setHover']>[0]>({ kind: 'interactable', id: 'door', inRange, labelKey: 'k' });
+    s().setHover(hover(true));
     let calls = 0;
     const off = useMatch.subscribe(() => { calls++; });
-    s().setHover(hover(10.4));
+    s().setHover(hover(true));
     expect(calls).toBe(0);
-    s().setHover(hover(20));
+    s().setHover(hover(false));
     expect(calls).toBe(1);
     off();
   });

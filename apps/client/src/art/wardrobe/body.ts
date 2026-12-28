@@ -2,7 +2,7 @@ import type { SkinFn } from '../geometry/builder';
 import { surf, type Builder, type Surf, type V3 } from '../geometry/builder';
 import { TEX, type TexLayer } from '../materials/layers';
 import { mix, shade } from '../materials/palette';
-import { B, type Rest } from '../rig/skeleton';
+import { B, PALM_TURN, type Rest } from '../rig/skeleton';
 
 export const smooth = (a: number, b: number, x: number): number => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
@@ -84,12 +84,12 @@ export function buildArms(b: Builder, rest: Rest, look: LimbLook): void {
     // cuff
     b.push().move(x0, wr + 0.028, 0).lathe([[r * 0.8, -0.022], [r * 1.12, -0.022], [r * 1.16, 0], [r * 1.1, 0.02], [r * 0.85, 0.022]], 14, look.cuff);
     b.pop();
-    // hand: broad palm, stubby fingers and an opposable thumb
+    // hand: broad palm turned to the thigh, stubby fingers and an opposable thumb in front
     const g = look.glove ?? look.skin, k = r / 0.052;
     b.boneId = hand;
-    b.push().move(x0, wr, 0).rotY(s * -62).scale(k, k, k);
+    b.push().move(x0, wr, 0).rotY(s * -PALM_TURN).scale(k, k, k);
     b.ball(0, -0.036, 0.0, 0.041, 0.046, 0.028, g, 12);
-    b.tube([[s * -0.03, -0.018, 0.012], [s * -0.052, -0.04, 0.026], [s * -0.05, -0.066, 0.034]], (t) => 0.0165 * Math.pow(Math.max(0, 1 - Math.pow(t, 5)), 0.5) + 0.001, 8, g, { steps: 8 });
+    b.tube([[s * 0.03, -0.018, 0.012], [s * 0.052, -0.04, 0.026], [s * 0.05, -0.066, 0.034]], (t) => 0.0165 * Math.pow(Math.max(0, 1 - Math.pow(t, 5)), 0.5) + 0.001, 8, g, { steps: 8 });
     b.boneId = fing;
     for (let i = 0; i < 4; i++) {
       const fx = (i - 1.5) * 0.0205, l = 0.05 - Math.abs(i - 1.2) * 0.006;

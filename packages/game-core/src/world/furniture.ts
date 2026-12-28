@@ -81,8 +81,10 @@ export const FURNISH: Record<string, (bp: Blueprint, room: LocalRoom) => void> =
     several(bp, room, ['plant_pot', 'painting', 'clock'], 2);
   },
   sheriff_room(bp, room) {
+    // The middle stays clear: the whole town stands here during the trial.
+    for (let y = room.y + 1; y < room.y + room.h - 1; y++) for (let x = room.x + 1; x < room.x + room.w - 1; x++) bp.keep(room.level, x, y);
     bp.against('wanted_board', room, { rots: [0, 3, 1] });
-    deskWithChair(bp, room);
+    bp.against('desk', room);
     bp.against('gun_rack', room);
     bp.against('bench', room);
     several(bp, room, ['stove', 'plant_pot', 'painting', 'clock'], 2, { mute: true });

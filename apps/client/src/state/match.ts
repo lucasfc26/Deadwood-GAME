@@ -76,8 +76,7 @@ const EMPTY = {
 } satisfies Partial<MatchStore>;
 
 const sameHover = (a: HoverTarget | null, b: HoverTarget | null) =>
-  a === b || (a !== null && b !== null && a.id === b.id && a.inRange === b.inRange && a.labelKey === b.labelKey
-    && Math.abs(a.screen.x - b.screen.x) < 1 && Math.abs(a.screen.y - b.screen.y) < 1);
+  a === b || (a !== null && b !== null && a.id === b.id && a.inRange === b.inRange && a.labelKey === b.labelKey);
 
 export const useMatch = create<MatchStore>()((set) => ({
   ...EMPTY,

@@ -49,9 +49,9 @@ const view = new DeadwoodView(el('game'), {
       hoverEl.style.display = h ? 'block' : 'none';
       if (!h) return;
       hoverEl.textContent = `${h.inRange ? '[E] ' : ''}${h.labelKey}`;
-      hoverEl.style.left = `${h.screen.x}px`;
-      hoverEl.style.top = `${h.screen.y}px`;
     },
+    onHoverMove: (x, y) => { hoverEl.style.left = `${x}px`; hoverEl.style.top = `${y}px`; },
+    onGuide: () => undefined,
     onPlaceChanged: (p) => { seen.place = p?.name ?? ''; },
     onMinimap: () => { seen.minimap++; },
     onLoadProgress: (f) => { el('stats').textContent = `loading ${(f * 100).toFixed(0)}%`; },
@@ -99,7 +99,7 @@ const commands = {
   target: () => view.setTargeting({ abilityId: 'dev', target: 'player', range: 4 }),
   targetplace: () => view.setTargeting({ abilityId: 'dev', target: 'place', range: null }),
   cancel: () => view.setTargeting(null),
-  plaza: () => server.teleport({ ...map.trial.center, y: map.trial.center.y + 4, level: 0 }),
+  plaza: () => server.teleport({ ...map.plaza, y: map.plaza.y + 4, level: 0 }),
   street: () => { const b = building('saloon'); server.teleport({ x: b.rect.x + b.rect.w / 2, y: b.rect.y + b.rect.h + 2, level: 0 }); },
   saloon: () => server.teleport(middle(building('saloon'))),
   upstairs: () => server.teleport(middle(building('saloon'), 1)),

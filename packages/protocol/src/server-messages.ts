@@ -18,6 +18,8 @@ export interface PublicPlayer {
   connected: boolean;
   /** Only once publicly revealed. */
   role: RoleId | null;
+  /** Condemned by the town: the spot, on the ground floor, where they are locked up for everybody to see. */
+  cell?: { x: number; y: number };
 }
 
 /**
@@ -68,6 +70,8 @@ export interface ObjectiveState {
   done: boolean;
   /** 'role' objectives decide victory; 'errand' ones are public chores that give alibis and dollars. */
   kind: 'role' | 'errand';
+  /** Errands: the thing to use next. Absent once done. */
+  at?: { itemId: string; x: number; y: number; level: Level; buildingId: string | null };
 }
 export type StatusId = 'detained' | 'poisoned' | 'protected' | 'blessed' | 'hidden' | 'busy';
 
@@ -99,6 +103,8 @@ export interface ActorView {
   seen: 'clear' | 'silhouette' | 'ghost';
   /** Visible hand-held object, e.g. 'sack', 'letter', 'body'. */
   carrying?: string;
+  /** Sitting on a seat or tucked into a hideout: `x`, `y` and `facing` are those of that place. */
+  rest?: 'seat' | 'hide';
 }
 export interface BodyView {
   id: string;
@@ -127,7 +133,11 @@ export interface Snapshot {
   t: number;
   /** Last MoveInput.seq applied. */
   ack: number;
-  you: WorldPos & { facing: Facing; anim: AnimId; frozen: boolean; busyUntil: number };
+  you: WorldPos & {
+    facing: Facing; anim: AnimId; frozen: boolean; busyUntil: number;
+    /** Where to draw your body while you sit or hide. Your position, for walking, is still `x` and `y`. */
+    rest?: { kind: 'seat' | 'hide'; x: number; y: number; facing: Facing };
+  };
   actors: ActorView[];
   bodies: BodyView[];
   /** Ids of open doors within sight; doors within sight and absent here are closed. */

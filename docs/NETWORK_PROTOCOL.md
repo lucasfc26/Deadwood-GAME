@@ -54,11 +54,14 @@ evento conhecido → limite de frequência → esquema Zod → `nonce` → handl
   2 min). Se o `Ack` não chegar, reenvie com o mesmo `nonce`.
 - **Limites** por usuário e por evento em `apps/server/src/websocket/limits.ts`; não zeram ao reconectar. Quem insiste em
   mensagens recusadas (200 acima do tolerado) é desconectado.
-- Mensagens de até 16 KB. `player:move` tem `seq` crescente; os antigos são ignorados.
+- Mensagens de até 16 KB. `player:move` tem `seq` crescente; os antigos são ignorados. Leva só a direção: a velocidade é uma só.
+- `PublicPlayer.cell` existe só em quem foi condenado e diz em que ponto da cela o personagem está.
 - O chat perde caracteres de controle, invisíveis e de inversão de direção.
 
 ### Do servidor
 
+- `you.rest` e `ActorView.rest` dizem em que assento ou esconderijo alguém está. `ObjectiveState.at` diz onde fica o próximo
+  passo do recado, só para o dono.
 - `player:state`: 20 Hz, por jogador, volátil (se o cliente não acompanha, o quadro é descartado, não enfileirado).
 - Os demais são confiáveis e ordenados. Acima de 2 KB são comprimidos.
 - `game:start` e `game:result` são os únicos grandes.
@@ -69,6 +72,7 @@ evento conhecido → limite de frequência → esquema Zod → `nonce` → handl
 - `room:create` e `room:join` devolvem `data: { code }`. Entrar em outra sala sai da atual.
 - Só o líder: `settings`, `kick`, `transfer`, `start`, `close`, `rematch`. Expulsar só fora de partida; o expulso espera 2 min.
 - `room:start` exige 4 presentes, todos prontos (menos o líder) e `validateSettings` sem erros. Ausentes perdem a vaga.
+- `room:add_bots { count }` (1 a 11): só o líder, só no lobby. `RoomMember.isBot` os identifica; rodam no servidor, sem conexão.
 - Liderança migra para o membro mais antigo conectado quando o líder sai ou fica 12 s sem conexão.
 - No lobby, 45 s sem conexão liberam a vaga. Durante a partida a vaga fica guardada; o motor aplica `rules.reconnectSeconds`.
 - `room:leave` durante a partida deixa o personagem na cidade; o participante volta com o código, sem senha.
@@ -82,7 +86,7 @@ As do motor e de `validateSettings` estão no dicionário de `game-data`. Estas 
 | Grupo | Chaves |
 |---|---|
 | Gerais | `error.internal` `error.invalid_payload {field}` `error.bad_request` `error.not_found` `error.payload_too_large` `error.origin` `error.rate_limited` `error.unauthorized` `error.empty_text` `error.chat_channel` |
-| Conta | `auth.invalid_name` `auth.username_taken` `auth.invalid_credentials` `auth.launch_token_used` `auth.invalid_launch_token` `auth.platform_disabled` `auth.platform_unavailable` |
+| Conta | `auth.invalid_name` `auth.username_taken` `auth.invalid_credentials` `auth.launch_token_used` `auth.invalid_launch_token` `auth.platform_disabled` `auth.platform_unavailable` `auth.platform_only` |
 | Loja | `shop.unknown_item` `shop.already_owned` `shop.not_enough_dollars {price}` `shop.level_too_low {level}` `shop.not_owned {item}` |
 | Sala | `room.invalid_name` `room.server_full` `room.not_found` `room.password_required` `room.wrong_password` `room.kicked` `room.in_progress` `room.full` `room.not_in_room` `room.host_only` `room.not_in_lobby` `room.too_many_players {players}` `room.unknown_player` `room.player_offline` `room.not_enough_players {min}` `room.not_ready {count, names}` `room.not_finished` |
 | `room:closed` | `room.kicked` `room.closed_by_host` `room.abandoned` `room.idle` |

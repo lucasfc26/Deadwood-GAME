@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
-import type { MatchPlayerSeed } from '@deadwood/game-core';
+import { Bot, type MatchPlayerSeed } from '@deadwood/game-core';
 import type { GameResult } from '@deadwood/protocol';
-import type { MatchSettings, Msg } from '@deadwood/shared';
+import { Rng, type MatchSettings, type Msg } from '@deadwood/shared';
 import { now } from '../common/clock.js';
 import { randomToken } from '../common/crypto.js';
 import { AppError } from '../common/errors.js';
@@ -20,7 +20,7 @@ export interface MatchRequest {
   roomCode: string;
   roomName: string;
   settings: MatchSettings;
-  players: (MatchPlayerSeed & { platformId: string | null })[];
+  players: (MatchPlayerSeed & { platformId: string | null; isBot: boolean })[];
   sink: MatchSink;
   /** The match is over and its result has been delivered. */
   onFinished(result: GameResult): void;
@@ -64,6 +64,8 @@ export class GameService implements OnApplicationShutdown {
     const secretSeed = randomToken(32);
     const started = performance.now();
     let host: MatchHost;
+    const people = request.players.filter((p) => !p.isBot);
+    const alone = people.length === 1 ? (people[0]?.id ?? null) : null;
     try {
       const engine = this.engine.create({
         id, townSeed, secretSeed, settings: structuredClone(request.settings), now: now(),
@@ -72,7 +74,7 @@ export class GameService implements OnApplicationShutdown {
       host = new MatchHost(engine, request.players.map((p) => p.id), request.sink, {
         finished: (h, result) => this.finished(h, result),
         crashed: (h) => this.crashed(h),
-      });
+      }, request.players.filter((p) => p.isBot).map((p) => new Bot(p.id, engine.startPayload(p.id), engine, new Rng(randomToken(12)), alone)));
     } catch (err) {
       log.error('match could not be created', { roomCode: request.roomCode, err });
       throw new AppError(500, 'match.start_failed');

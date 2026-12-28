@@ -189,3 +189,62 @@ describe('reconnection', () => {
     expect(rooms.count).toBe(0);
   });
 });
+
+describe('bots', () => {
+  const bots = (c: TestClient) => members(c).filter((m) => m.isBot);
+
+  it('fill the free seats at the request of the host, and leave the same way', async () => {
+    const { clients, host } = await lobby(server.url, 2);
+    const friend = clients[1] as TestClient;
+    expect(await friend.send('room:add_bots', { count: 1 })).toEqual(failure('room.host_only'));
+    await host.send('room:settings', { settings: { ...defaultSettings('story'), maxPlayers: 6 } });
+    expect(await host.send('room:add_bots', { count: 0 })).toMatchObject({ ok: false });
+    expect(await host.send('room:add_bots', { count: 1 })).toEqual({ ok: true });
+    expect(await host.send('room:add_bots', { count: 11 })).toEqual({ ok: true });
+    expect(await host.send('room:add_bots', { count: 1 })).toEqual(failure('room.full'));
+    await friend.waitFor('room:state', (r) => r?.members.length === 6);
+    expect(bots(friend)).toHaveLength(4);
+    expect(new Set(bots(friend).map((b) => b.name)).size).toBe(4);
+    for (const b of bots(friend)) expect(b).toMatchObject({ ready: true, connected: true, isHost: false, name: expect.stringMatching(/^Bot /) as unknown });
+
+    const [first] = bots(host);
+    expect(await host.send('room:transfer', { playerId: first?.id })).toEqual(failure('room.unknown_player'));
+    expect(await host.send('room:kick', { playerId: first?.id })).toEqual({ ok: true });
+    expect(bots(host)).toHaveLength(3);
+    // The host leaves: the friend inherits the room, not a bot.
+    await host.send('room:leave');
+    await friend.waitFor('room:state', (r) => r?.hostId === friend.id);
+  });
+
+  it('do not keep a room open by themselves', async () => {
+    const rooms = server.app.get(RoomsService);
+    const { host } = await lobby(server.url, 1);
+    await host.send('room:add_bots', { count: 5 });
+    await host.send('room:leave');
+    expect(rooms.count).toBe(0);
+
+    const second = await lobby(server.url, 1);
+    await second.host.send('room:add_bots', { count: 5 });
+    await second.host.send('room:start');
+    expect(rooms.count).toBe(1);
+    second.host.close();
+    await until(() => engine.made.at(-1)?.connected.get(second.host.id) === false);
+    rooms.sweep(Date.now() + 121_000);
+    expect(rooms.count).toBe(0);
+  });
+
+  it('stay ready for a second match', async () => {
+    await server.close();
+    await boot(5);
+    const { host } = await lobby(server.url, 1);
+    await host.send('room:add_bots', { count: 4 });
+    expect(await host.send('room:start')).toEqual({ ok: true });
+    const result = await host.waitFor('game:result');
+    // On record like everybody else, but linked to no account.
+    const store = server.app.get<Store>(STORE);
+    await expect.poll(async () => (await store.match(result.matchId))?.roster.length).toBe(5);
+    await host.send('room:rematch');
+    expect(bots(host).every((b) => b.ready)).toBe(true);
+    expect(await host.send('room:start')).toEqual({ ok: true });
+  });
+});

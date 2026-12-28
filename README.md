@@ -29,8 +29,10 @@ pnpm docker:up
 
 ## Testar sozinho
 
-Crie uma sala, copie o código e complete com bots. Eles são clientes reais ligados por rede, feitos para
-desenvolvimento e teste de carga; não substituem jogadores.
+No menu, **Aprender jogando** abre uma partida só sua, com cinco bots e dicas na tela. Em qualquer sala, o anfitrião pode
+clicar em **Adicionar bot** numa vaga ou em **Completar com bots**.
+
+Para teste de carga há também bots de linha de comando, que são clientes reais ligados por rede:
 
 ```bash
 pnpm bots --room CODIGO --count 5
@@ -42,6 +44,17 @@ pnpm bots --room CODIGO --count 5
 pnpm test                               # pacotes e cliente
 pnpm --filter @deadwood/server test     # servidor, com 12 conexões reais
 ```
+
+## Publicar na MaselCorp Games
+
+O jogo roda em `https://games.maselcorp.com.br/deadwood/`, ao lado dos outros da loja, e entra com a conta dela:
+
+```bash
+docker compose -f docker-compose.prod.yml -f docker-compose.masel.yml up -d --build
+```
+
+O passo a passo está em [DEPLOY](docs/DEPLOY.md); os textos, a capa e o cenário para o cadastro, em
+[PLATFORM_INTEGRATION](docs/PLATFORM_INTEGRATION.md) e na pasta `build`.
 
 ## Documentação
 

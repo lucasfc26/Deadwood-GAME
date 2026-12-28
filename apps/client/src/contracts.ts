@@ -129,14 +129,27 @@ export interface HoverTarget {
   /** i18n key of the verb, e.g. 'interact.door'. */
   labelKey: string;
   inRange: boolean;
-  /** CSS pixels relative to the game canvas. */
-  screen: { x: number; y: number };
+}
+/** The yellow arrow that leads to the current errand. CSS pixels relative to the game canvas. */
+export interface GuideMark {
+  x: number;
+  y: number;
+  /** Direction on screen in radians (0 = right, clockwise) when the target is out of view; null = it hangs above the target. */
+  turn: number | null;
+  /** Distance left to walk, in tiles. */
+  distance: number;
+  /** What it points at right now: the thing itself, or the way there. */
+  via: 'item' | 'door' | 'exit' | 'stairs';
 }
 export interface GameViewHooks {
   sendMove(input: MoveInput): void;
   interact(cmd: Omit<InteractCmd, 'nonce'>): void;
   useAbility(cmd: Omit<AbilityCmd, 'nonce'>): void;
   onHover(target: HoverTarget | null): void;
+  /** Where the prompt of the current target hangs. Called on every frame, so it must not go through React. */
+  onHoverMove(x: number, y: number): void;
+  /** Called on every frame while there is an errand to point at, then once with null. */
+  onGuide(mark: GuideMark | null): void;
   /** The local player changed place; drives "Você está em: ..." and ambience. */
   onPlaceChanged(area: { id: string; kind: string; name: string } | null): void;
   /** Dots the viewer may legitimately see. Called at ~10 Hz. */

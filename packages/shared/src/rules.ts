@@ -4,8 +4,8 @@ import type { AnimId, FactionId, GameMode, Msg, RoleId, TownEventId } from './id
 export const SIM = {
   TICK_HZ: 20,
   TICK_MS: 50,
-  WALK_SPEED: 3.1,
-  RUN_SPEED: 4.9,
+  /** Tiles per second. Everybody moves at this one speed: nobody runs. */
+  WALK_SPEED: 4.65,
   PLAYER_RADIUS: 0.28,
   INTERACT_RADIUS: 1.5,
   KILL_RADIUS: 1.6,

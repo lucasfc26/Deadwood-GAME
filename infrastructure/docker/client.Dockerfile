@@ -16,6 +16,9 @@ COPY packages/game-core/package.json packages/game-core/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile --filter "@deadwood/client..." --filter deadwood
 COPY packages packages
 COPY apps/client apps/client
+# Folder of the public address where the game is served (docker-compose.masel.yml).
+ARG VITE_BASE=/
+ENV VITE_BASE=$VITE_BASE
 RUN pnpm run build:packages && pnpm --filter @deadwood/client run build
 
 # `resolve` in upstream (web.conf) needs 1.27.3 or newer.

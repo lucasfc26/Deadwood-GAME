@@ -13,10 +13,13 @@ export interface Targeting {
 
 /** Where the prompt points, in world units above the floor. */
 const HEIGHT: Partial<Record<InteractKind, number>> = { door: 1.3, window: 1.6, wanted_board: 1.7, read_notice: 1.6, archive: 1.5, ring_bell: 1.4, grave: 0.6, sit: 0.7 };
+export const promptHeight = (kind: InteractKind): number => HEIGHT[kind] ?? 1.1;
 /** Things that live on a wall: the wall itself must not count as an obstacle. */
 const ON_WALL: ReadonlySet<InteractKind> = new Set(['door', 'window', 'wanted_board', 'archive', 'read_notice', 'mailbox']);
 /** The pointer keeps priority over the nearest object for this long after its last movement. */
 const POINTER_MS = 2500;
+/** How much closer, in tiles, another object must be to take the prompt away from the current one. */
+const STICKY = 0.35;
 
 interface Candidate {
   kind: HoverTarget['kind'];
@@ -39,9 +42,13 @@ export class Interaction {
   current: Candidate | null = null;
   targeting: Targeting | null = null;
   hoverPlace: { id: string; rect: { x: number; y: number; w: number; h: number } } | null = null;
+  /** What the player is doing with their body: it changes what E means. */
+  resting: 'seat' | 'hide' | null = null;
+  /** Object of the current errand: it wins over its neighbours. */
+  wanted: string | null = null;
   private emitted = '';
 
-  constructor(private readonly world: World, private readonly doorOpen: DoorOpen, private readonly emit: (t: HoverTarget | null) => void) {
+  constructor(private readonly world: World, private readonly doorOpen: DoorOpen, private readonly emit: (t: HoverTarget | null) => void, private readonly moveTo: (x: number, y: number) => void) {
     for (const i of world.map.interactables) {
       const key = this.cell(i.x, i.y);
       const list = this.byCell.get(key);
@@ -81,40 +88,55 @@ export class Interaction {
       }
     }
     this.current = found;
-    this.publish(view);
   }
 
-  private publish(view: ViewTransform): void {
+  /**
+   * Tells the interface what the prompt says, only when that changes, and where it hangs, on every frame: the camera
+   * moves on every frame too, and a prompt that follows it any less often trembles.
+   */
+  publish(view: ViewTransform, actors: Actors): void {
     const c = this.current;
     if (!c) {
       if (this.emitted !== '') this.emit(null);
       this.emitted = '';
       return;
     }
-    const screen = { x: Math.round(view.toDeviceX(c.sx) / view.dpr), y: Math.round(view.toDeviceY(c.sy) / view.dpr) };
-    const key = `${c.kind}|${c.id}|${c.inRange ? 1 : 0}|${screen.x}|${screen.y}`;
+    if (c.kind === 'player') {
+      const a = actors.find(c.id);
+      if (a) {
+        c.sx = a.sx;
+        c.sy = a.sy - a.heightPx;
+      }
+    }
+    // Scenery moves by whole device pixels; so must whatever hangs from it. People do not.
+    const snap = c.kind === 'player' ? (v: number) => v : Math.round;
+    this.moveTo(snap(view.toDeviceX(c.sx)) / view.dpr, snap(view.toDeviceY(c.sy)) / view.dpr);
+    const key = `${c.kind}|${c.id}|${c.inRange ? 1 : 0}|${c.labelKey}`;
     if (key === this.emitted) return;
     this.emitted = key;
-    this.emit({ kind: c.kind, id: c.id, labelKey: c.labelKey, inRange: c.inRange, screen });
+    this.emit({ kind: c.kind, id: c.id, labelKey: c.labelKey, inRange: c.inRange });
   }
 
   private candidate(i: Interactable, inRange: boolean): Candidate {
     const z = i.level * STOREY;
     const p = worldToScreen(i.x, i.y, z + (HEIGHT[i.kind] ?? 1.1));
     const f = worldToScreen(i.x, i.y, z);
-    return { kind: 'interactable', id: i.id, labelKey: `interact.${i.kind}`, inRange, sx: p.sx, sy: p.sy, floorX: f.sx, floorY: f.sy, x: i.x, y: i.y, reach: i.radius };
+    const labelKey = i.kind === 'hide' && this.resting === 'hide' ? 'hud.leaveHideout' : `interact.${i.kind}`;
+    return { kind: 'interactable', id: i.id, labelKey, inRange, sx: p.sx, sy: p.sy, floorX: f.sx, floorY: f.sy, x: i.x, y: i.y, reach: i.radius };
   }
 
   private nearest(pos: WorldPos, facing: { dx: number; dy: number }): Candidate | null {
     let best: Interactable | null = null;
     let min = Infinity;
     for (const i of this.near(pos.x, pos.y)) {
-      if (i.level !== pos.level) continue;
+      // Stairs are climbed by walking into them.
+      if (i.level !== pos.level || i.kind === 'stairs' || (i.kind === 'sit' && this.resting === 'seat') || (i.kind !== 'hide' && this.resting === 'hide')) continue;
       const dx = i.x - pos.x;
       const dy = i.y - pos.y;
       const d = Math.hypot(dx, dy);
-      // Prefer what is in front.
-      const score = d - (d > 0.05 ? ((dx * facing.dx + dy * facing.dy) / d) * 0.45 : 0);
+      // What the errand asks for always wins; then what is in front and, between equals, what was already chosen.
+      const score = d - (d > 0.05 ? ((dx * facing.dx + dy * facing.dy) / d) * 0.45 : 0)
+        - (i.id === this.current?.id ? STICKY : 0) - (i.id === this.wanted ? 10 : 0);
       if (score >= min || !this.reachable(i, pos)) continue;
       min = score;
       best = i;

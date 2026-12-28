@@ -75,7 +75,7 @@ function groundMap(seed: string): TownMap {
     terrain[y * w + x] = (walk ? ID.boardwalk : d < half - 1.6 && y > 8 ? ID.road : d < half + 2 ? ID.dirt : y % 11 > 6 && d > 9 ? ID.grass : ID.sand);
   }
   const c = { x: mid, y: 30 };
-  return { seed, width: w, height: h, terrain, floors: [empty, empty], buildings: [], walls: [], doors: [], windows: [], props: [], interactables: [], lights: [], stairs: [], areas: [], spawns: [], trial: { center: c, seats: [], stand: c }, lore: { townName: '', founded: 1870, story: { key: '', params: {} }, mayor: '', newspaper: '' } };
+  return { seed, width: w, height: h, terrain, floors: [empty, empty], buildings: [], walls: [], doors: [], windows: [], props: [], interactables: [], lights: [], stairs: [], areas: [], spawns: [], plaza: c, trial: { center: c, seats: [], stand: c, cells: [] }, lore: { townName: '', founded: 1870, story: { key: '', params: {} }, mayor: '', newspaper: '' } };
 }
 
 export interface Swinger { mesh: THREE.Mesh; x: number; y: number; z: number; axis: 'x' | 'z'; amp: number; speed: number; phase: number }

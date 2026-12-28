@@ -46,9 +46,9 @@ describe('role distribution', () => {
   it('plays with only the first six roles', () => {
     const s = defaultSettings();
     s.enabledRoles = ['sheriff', 'doctor', 'detective', 'bandit', 'forger', 'survivor'];
-    for (let n = 4; n <= 10; n++) expect([...assignRoles(s, ids(n), new Rng('six')).values()]).toHaveLength(n);
+    for (let n = 4; n <= 9; n++) expect([...assignRoles(s, ids(n), new Rng('six')).values()]).toHaveLength(n);
     // Three outlaws do not fit in two unique roles.
-    expect(validateSettings(s, 11).map((e) => e.key)).toEqual(['settings.few_roles_GANG']);
+    expect(validateSettings(s, 10).map((e) => e.key)).toEqual(['settings.few_roles_GANG']);
   });
 });
 

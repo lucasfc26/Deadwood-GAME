@@ -1,8 +1,9 @@
 import type { ActorView, BodyView, FootprintView, PublicPlayer, Snapshot } from '@deadwood/protocol';
-import { SIM, STOREY, worldToScreen, type AnimId, type Facing, type Level } from '@deadwood/shared';
+import { SIM, STOREY, facingFromVector, vectorFromFacing, worldToScreen, type AnimId, type Facing, type Level } from '@deadwood/shared';
 import { Sprite } from '../gfx/sprite';
 import { Effect } from '../gfx/world-pipeline';
 import { ActorTrack, newPose, type ActorPose, type ServerClock } from '../sim/interpolation';
+import type { Seats } from '../sim/stance';
 import type { Grade } from './mood';
 import type { Particles } from './particles';
 import type { Skin, Wardrobe } from './skins';
@@ -10,6 +11,12 @@ import type { Skin, Wardrobe } from './skins';
 const SHADE = 0x0b0d1c;
 const SUN_SHADE = 0x24141c;
 const FADE_MS = 180;
+
+/** Tiles per second at which the feet of each clip do not slide. */
+const WALK_CLIP = 3.75;
+const CARRY_CLIP = 3.1;
+/** Tiles between two footsteps. */
+const PACE = 1.05;
 
 /** Something with a body in the world: the local player, another player, a shape in the dark or a ghost. */
 export class Actor {
@@ -32,6 +39,12 @@ export class Actor {
   anim: AnimId = 'idle';
   private animTime = 0;
   carrying: string | undefined;
+  /** On a seat or inside a hideout. */
+  rest: ActorView['rest'];
+  /** World units above the floor: seats, steps. */
+  rise = 0;
+  /** 0..1, how much of the body a hideout has swallowed. */
+  tuck = 0;
   speed = 0;
   alpha = 0;
   /** Projected position of the feet. */
@@ -64,27 +77,29 @@ export class Actor {
   /** Restarts the clip only when the animation really changes. */
   play(anim: AnimId, dtMs: number): void {
     if (anim !== this.anim) {
-      const gait = (a: AnimId) => a === 'walk' || a === 'run' || a === 'carry';
+      const gait = (a: AnimId) => a === 'walk' || a === 'carry';
       if (!(gait(anim) && gait(this.anim))) this.animTime = 0;
       this.anim = anim;
     }
     let rate = 1;
     // Feet match the ground speed, so nobody skates while being interpolated or corrected.
-    if (anim === 'walk') rate = Math.max(0.5, Math.min(1.5, this.speed / SIM.WALK_SPEED));
-    if (anim === 'run') rate = Math.max(0.6, Math.min(1.4, this.speed / SIM.RUN_SPEED));
-    if (anim === 'carry') rate = this.speed > 0.4 ? this.speed / SIM.WALK_SPEED : 0;
+    if (anim === 'walk') rate = Math.max(0.5, Math.min(1.6, this.speed / WALK_CLIP));
+    if (anim === 'carry') rate = this.speed > 0.4 ? this.speed / CARRY_CLIP : 0;
     this.animTime += (dtMs / 1000) * rate;
   }
 
   layout(grade: Grade, shadows: boolean, time: number): void {
-    const z = this.level * STOREY;
+    const z = this.level * STOREY + this.rise;
     const p = worldToScreen(this.x, this.y, z);
     this.sx = p.sx;
     this.sy = p.sy;
     const ghost = this.seen === 'ghost';
     const dark = this.seen === 'silhouette';
     const lift = ghost ? 9 + Math.sin(time * 1.9 + this.sx * 0.01) * 3 : 0;
-    const depth = this.x + this.y + (this.veiled ? 6 : 0);
+    const f = vectorFromFacing(this.facing);
+    // Whoever sits is in front of the back of the seat, or behind it when it is turned away.
+    const seated = this.rest === 'seat' ? (f.dx + f.dy > 0 ? 0.3 : -0.3) : 0;
+    const depth = this.x + this.y + seated + (this.veiled ? 6 : 0);
     const frame = this.skin?.frame(this.anim, this.facing, this.animTime);
     const b = this.body;
     if (frame) {
@@ -96,12 +111,13 @@ export class Actor {
     b.depth = depth;
     b.effect = dark ? Effect.fill : Effect.normal;
     b.tint = dark ? SHADE : ghost ? 0xa9d4ff : 0xffffff;
-    b.alpha = this.alpha * (ghost ? 0.5 : dark ? 0.94 : this.veiled ? 0.5 : 1);
+    const shown = 1 - this.tuck;
+    b.alpha = this.alpha * (ghost ? 0.5 : dark ? 0.94 : this.veiled ? 0.5 : 1) * shown;
 
     const c = this.contact;
     c.x = p.sx;
     c.y = p.sy;
-    c.alpha = this.alpha * (ghost ? 0.12 : this.veiled ? 0 : dark ? 0.34 : 0.5);
+    c.alpha = this.alpha * (this.rest ? 0 : ghost ? 0.12 : this.veiled ? 0 : dark ? 0.34 : 0.5);
 
     const s = this.cast;
     s.region = b.region;
@@ -111,7 +127,7 @@ export class Actor {
     const h = b.region.ay;
     s.scaleY = grade.sunLength;
     s.skew = h * grade.sunSlant;
-    s.alpha = shadows && !ghost && !dark && !this.veiled ? this.alpha * grade.sunAlpha : 0;
+    s.alpha = shadows && !this.rest && !ghost && !dark && !this.veiled ? this.alpha * grade.sunAlpha : 0;
 
     const r = this.ring;
     r.x = p.sx;
@@ -120,7 +136,7 @@ export class Actor {
     const mark = this.targetable || this.hovered;
     r.scaleX = r.scaleY = (mark ? 0.62 : 0.5) * pulse;
     r.tint = this.targetable ? 0xff6a4a : this.hovered ? 0xffe9b0 : this.ally ? 0xd8483c : 0xffd98a;
-    r.alpha = this.alpha * (mark ? 0.95 : this.ally ? 0.62 : this.local ? 0.34 : 0);
+    r.alpha = this.alpha * (mark ? 0.95 : this.rest ? 0 : this.ally ? 0.62 : this.local ? 0.34 : 0);
 
     const o = this.held;
     o.alpha = this.carrying && !dark ? b.alpha : 0;
@@ -162,6 +178,10 @@ export class Actors {
   readonly local: Actor;
   private readonly remote = new Map<string, Actor>();
   private readonly corpses = new Map<string, Corpse>();
+  /** Bodies of the condemned, behind bars. The snapshot never mentions them: everybody knows where they are. */
+  private readonly prisoners = new Map<string, Actor>();
+  /** What prisoners look at: the middle of the courtroom. */
+  hall = { x: 0, y: 0 };
   private players = new Map<string, PublicPlayer>();
   private allies = new Set<string>();
   private readonly prints: Sprite[] = [];
@@ -174,7 +194,7 @@ export class Actors {
   /** Sprites sorted with the scenery. */
   readonly standing: Sprite[] = [];
 
-  constructor(you: string, private readonly fx: Particles, private readonly wardrobe: Wardrobe) {
+  constructor(you: string, private readonly fx: Particles, private readonly wardrobe: Wardrobe, private readonly seats: Seats) {
     this.local = new Actor(you, fx);
     this.local.local = true;
     this.local.alpha = 1;
@@ -185,6 +205,7 @@ export class Actors {
     this.dress(this.local);
     for (const a of this.remote.values()) this.dress(a);
     for (const c of this.corpses.values()) this.dressCorpse(c);
+    this.lockUp(players);
   }
   setAllies(ids: readonly string[]): void {
     this.allies = new Set(ids);
@@ -192,6 +213,23 @@ export class Actors {
   }
   playerOf(id: string): PublicPlayer | undefined {
     return this.players.get(id);
+  }
+
+  private lockUp(players: readonly PublicPlayer[]): void {
+    for (const p of players) {
+      if (!p.cell) continue;
+      let a = this.prisoners.get(p.id);
+      if (!a) {
+        a = new Actor(`cell:${p.id}`, this.fx);
+        this.prisoners.set(p.id, a);
+      }
+      a.x = p.cell.x;
+      a.y = p.cell.y;
+      a.facing = facingFromVector(this.hall.x - a.x, this.hall.y - a.y);
+      a.player = p;
+      a.skin = this.wardrobe.of(p.appearance) ?? this.wardrobe.stranger;
+    }
+    for (const id of this.prisoners.keys()) if (!players.some((p) => p.id === id && p.cell)) this.prisoners.delete(id);
   }
 
   private dress(a: Actor): void {
@@ -282,11 +320,12 @@ export class Actors {
 
   /**
    * @param veiled is the actor behind the shell of a building the viewer is not in (seen through a window)?
+   * @param sees is this spot on the ground floor in plain view? Only asked about prisoners: the server settles the rest
    * @param extra other things that stand among the actors
    */
   update(
     dtMs: number, localNow: number, clock: ServerClock, grade: Grade, shadows: boolean, time: number,
-    veiled: (a: Actor) => boolean, onStep: (a: Actor) => void, extra: readonly Sprite[],
+    veiled: (a: Actor) => boolean, sees: (a: Actor) => boolean, onStep: (a: Actor) => void, extra: readonly Sprite[],
   ): void {
     const t = clock.renderTime(localNow);
     const fade = dtMs / FADE_MS;
@@ -309,15 +348,25 @@ export class Actors {
         a.facing = p.facing;
         a.speed = p.speed;
         a.carrying = p.carrying;
+        a.rest = p.rest;
+        a.rise = p.rest === 'seat' ? this.seats.rise(p.x, p.y, p.level) : 0;
         if (a.seen !== p.seen) {
           a.seen = p.seen;
           this.dress(a);
         }
       }
+      // Close enough to notice somebody in a hideout: a shape among the straw, not a person standing outside it.
+      a.tuck += ((a.rest === 'hide' ? 0.6 : 0) - a.tuck) * Math.min(1, dtMs / 90);
       a.play(p.anim, dtMs);
       this.place(a, grade, shadows, time, veiled, onStep);
     }
     if (this.local.skin) this.place(this.local, grade, shadows, time, veiled, onStep);
+    for (const a of this.prisoners.values()) {
+      a.alpha = Math.max(0, Math.min(1, a.alpha + (sees(a) ? fade : -fade)));
+      if (a.alpha === 0) continue;
+      a.play('idle', dtMs);
+      this.place(a, grade, shadows, time, veiled, onStep);
+    }
 
     for (const [id, c] of this.corpses) {
       const present = c.stamp === this.stamp;
@@ -351,8 +400,7 @@ export class Actors {
     a.veiled = veiled(a);
     if (a.carrying) a.held.region = this.fx.region(HELD[a.carrying] ?? 'sack');
     a.layout(grade, shadows, time);
-    const reach = a.speed > (SIM.WALK_SPEED + SIM.RUN_SPEED) / 2 ? 1.25 : 0.82;
-    if (a.stride > reach) {
+    if (a.stride > PACE) {
       a.stride = 0;
       if (a.seen !== 'ghost') onStep(a);
     }
@@ -365,6 +413,14 @@ export class Actors {
 
   *visible(): Iterable<Actor> {
     for (const a of this.remote.values()) if (a.alpha > 0.02) yield a;
+  }
+  *inCells(): Iterable<Actor> {
+    for (const a of this.prisoners.values()) if (a.alpha > 0.02) yield a;
+  }
+  /** Everybody with a name over their head. */
+  *named(): Iterable<Actor> {
+    yield* this.visible();
+    yield* this.inCells();
   }
   *bodies(): Iterable<Corpse> {
     yield* this.corpses.values();

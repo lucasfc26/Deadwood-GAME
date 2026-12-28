@@ -2,7 +2,7 @@ import type { AbilityCmd, Ack, ChatMessage, GameResult, ReplayTrack, TimelineEnt
 import type { ContentKey, ErrandDef, EvidenceTemplateId, RewardId, TownEventDef } from '@deadwood/game-data';
 import type {
   AbilityDef, AnimId, Appearance, EffectSpec, Facing, FactionId, Interactable, Level, Door, MatchSettings, Msg, Phase,
-  PlayerId, RoleDef, Rng, TownMap, Weather, WorldPos,
+  PlayerId, RoleDef, Rng, TownMap, Vec2, Weather, WorldPos,
 } from '@deadwood/shared';
 import type { AuditEntry, MatchOptions, Outbound, World } from '../contracts.js';
 
@@ -22,7 +22,7 @@ export interface Protection {
 }
 
 /** Who caused a death and how; also what the scene looks like to those who read it. */
-export type DeathCause = 'knife' | 'gun' | 'poison' | 'gallows';
+export type DeathCause = 'knife' | 'gun' | 'poison';
 
 export interface AbilityRuntime {
   def: AbilityDef;
@@ -66,6 +66,14 @@ export interface Errand {
   eventId: string | null;
 }
 
+/** Where the body is while its owner sits or hides, when that is not where their feet were. */
+export interface Rest {
+  kind: 'seat' | 'hide';
+  x: number;
+  y: number;
+  facing: Facing;
+}
+
 export interface RoleGoal {
   targetId: PlayerId | null;
   progress: number;
@@ -88,20 +96,23 @@ export interface Player {
   publicRole: boolean;
   /** Gave up or never came back from a disconnection. */
   left: boolean;
-  diedAt: { t: number; round: number; cause: DeathCause; by: PlayerId | null } | null;
+  diedAt: { t: number; round: number; cause: DeathCause | 'prison'; by: PlayerId | null } | null;
+  /** Condemned: where their body sits behind bars for the rest of the match. Public knowledge. */
+  cell: Vec2 | null;
   connected: boolean;
   disconnectedAt: number | null;
 
   pos: WorldPos;
   facing: Facing;
-  input: { seq: number; dx: number; dy: number; run: boolean };
+  input: { seq: number; dx: number; dy: number };
   moving: boolean;
-  running: boolean;
   frozen: boolean;
   /** Transient animation (emotes, votes, hits). */
   gesture: { anim: AnimId; until: number } | null;
   sitting: boolean;
   hidden: boolean;
+  /** Read it through `isResting`. */
+  rest: Rest | null;
   casting: Casting | null;
   interacting: Interacting | null;
   carrying: { item: string; until: number } | null;

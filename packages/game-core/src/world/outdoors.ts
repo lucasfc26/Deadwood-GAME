@@ -174,20 +174,14 @@ export function decorateOutside(draft: Draft, plan: Plan): void {
   }
 }
 
-export function buildPlaza(draft: Draft, plaza: Rect): { center: Vec2; seats: Vec2[]; stand: Vec2 } {
+/** Dresses the plaza around a clearing for gatherings. Returns the middle of the clearing. */
+export function buildPlaza(draft: Draft, plaza: Rect): Vec2 {
   const { rng } = draft;
   const ringLeft = rng.chance(0.5);
   const center = {
     x: ringLeft ? plaza.x + 5 : plaza.x + plaza.w - 5,
     y: plaza.y + Math.floor(plaza.h / 2) + 0.5,
   };
-  // The opening of the ring looks away from the camera, so the accused is seen from the front, framed by the town.
-  const away = Math.PI * 1.25;
-  const seats = range(0, 11).map((i) => {
-    const angle = away + Math.PI * 0.2 + (i / 11) * Math.PI * 1.6;
-    return { x: center.x + Math.cos(angle) * 3.4, y: center.y + Math.sin(angle) * 3.4 };
-  });
-  const stand = { x: center.x + Math.cos(away) * 1.2, y: center.y + Math.sin(away) * 1.2 };
   for (let y = plaza.y; y < plaza.y + plaza.h; y++) {
     for (let x = plaza.x; x < plaza.x + plaza.w; x++) {
       if (Math.hypot(x + 0.5 - center.x, y + 0.5 - center.y) < 4.4) draft.mark({ x, y, w: 1, h: 1 }, KEEP, true);
@@ -203,11 +197,10 @@ export function buildPlaza(draft: Draft, plaza: Rect): { center: Vec2; seats: Ve
   };
   const monument = rng.pick(['fountain', 'statue', 'well'] as const);
   set(monument, mid, 0);
-  set('gallows', { x: mid.x, y: civic.y + (rng.chance(0.5) ? 1.5 : civic.h - 1.5) }, rng.chance(0.5) ? 0 : 3);
   set('notice_board', { x: center.x + (ringLeft ? 4 : -4), y: plaza.y + 1 }, 0, plaza);
   if (monument !== 'well' && rng.chance(0.5)) set('well', { x: mid.x, y: mid.y + 4 }, 0);
   if (rng.chance(0.7)) set('market_stall', { x: mid.x, y: civic.y + civic.h - 1 }, 0);
-  // Lamps and benches in the corners, where the ring leaves room.
+  // Lamps and benches in the corners, where the clearing leaves room.
   for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
     const corner = { x: plaza.x + 0.5 + cx * (plaza.w - 1), y: plaza.y + 0.5 + cy * (plaza.h - 1) };
     const lamp = set('lamp_post', corner, 0, plaza);
@@ -220,7 +213,7 @@ export function buildPlaza(draft: Draft, plaza: Rect): { center: Vec2; seats: Ve
     const p = draft.findSpot(1, 1, plaza);
     if (p) draft.put('flowers', p.x, p.y, 0, { jitter: true });
   }
-  return { center, seats, stand };
+  return center;
 }
 
 export function buildCemetery(draft: Draft, yard: Rect, church: Rect | null): void {
@@ -509,14 +502,14 @@ export function scatterNature(draft: Draft, plan: Plan): void {
 }
 
 /** Well separated starting points around the plaza: nobody spawns shoulder to shoulder or inside the trial ring. */
-export function chooseSpawns(draft: Draft, plaza: Rect, trial: Vec2): Vec2[] {
+export function chooseSpawns(draft: Draft, plaza: Rect, clearing: Vec2): Vec2[] {
   const { rng } = draft;
   const options: Vec2[] = [];
   const zone = grow(plaza, 5);
   for (let y = zone.y; y < zone.y + zone.h; y++) {
     for (let x = zone.x; x < zone.x + zone.w; x++) {
       const o = draft.at(x, y);
-      if ((o === FREE || o === KEEP) && Math.hypot(x + 0.5 - trial.x, y + 0.5 - trial.y) > 4.2) options.push({ x: x + 0.5, y: y + 0.5 });
+      if ((o === FREE || o === KEEP) && Math.hypot(x + 0.5 - clearing.x, y + 0.5 - clearing.y) > 4.2) options.push({ x: x + 0.5, y: y + 0.5 });
     }
   }
   const chosen: Vec2[] = options.length > 0 ? [rng.pick(options)] : [];

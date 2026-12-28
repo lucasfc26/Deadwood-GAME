@@ -6,7 +6,7 @@ import { matchWith, midnight, place, say, scatter, touch, use, type TestMatch } 
 import { kill } from './bodies.js';
 import { scheduleEvent } from './events.js';
 import { TOWN_EVENTS_BY_ID } from '@deadwood/game-data';
-import type { TownEventId } from '@deadwood/shared';
+import { SIM, type TownEventId } from '@deadwood/shared';
 
 const SIX = ['sheriff', 'doctor', 'hunter', 'bandit', 'forger', 'survivor'] as const;
 const six = () => matchWith([...SIX]);
@@ -66,15 +66,15 @@ describe('commands', () => {
     const t = six();
     t.until('DAY');
     const p = t.p[0]!;
-    t.engine.input(p.id, { seq: 5, dx: 1, dy: 0, run: false });
-    t.engine.input(p.id, { seq: 4, dx: 0, dy: 1, run: false });
-    t.engine.input(p.id, { seq: 6, dx: Number.NaN, dy: 0, run: false });
+    t.engine.input(p.id, { seq: 5, dx: 1, dy: 0 });
+    t.engine.input(p.id, { seq: 4, dx: 0, dy: 1 });
+    t.engine.input(p.id, { seq: 6, dx: Number.NaN, dy: 0 });
     expect(p.input).toMatchObject({ seq: 5, dx: 1 });
-    // A longer vector does not make anybody faster.
+    // A longer vector does not make anybody faster, and asking to run is no longer a thing.
     place(p, 20, 14);
-    t.engine.input(p.id, { seq: 7, dx: 1, dy: 1, run: false });
+    t.engine.input(p.id, { seq: 7, dx: 1, dy: 1, run: true } as Parameters<typeof t.engine.input>[1]);
     t.run(1000);
-    expect(Math.hypot(p.pos.x - 20, p.pos.y - 14)).toBeLessThan(3.2);
+    expect(Math.hypot(p.pos.x - 20, p.pos.y - 14)).toBeCloseTo(SIM.WALK_SPEED, 1);
   });
 });
 
@@ -124,7 +124,7 @@ describe('perception', () => {
     kill(t.m, dead, 'knife', null);
     t.run(50);
     expect(t.engine.snapshot(dead.id)!.actors).toHaveLength(5);
-    t.engine.input(dead.id, { seq: 1, dx: 1, dy: 0, run: true });
+    t.engine.input(dead.id, { seq: 1, dx: 1, dy: 0 });
     const x = dead.pos.x;
     t.run(1000);
     expect(dead.pos.x).toBeGreaterThan(x + 3);
@@ -199,7 +199,7 @@ describe('reconnection', () => {
     expect(JSON.stringify(s)).not.toContain('SECRET-SEED');
     expect(s.players.every((p) => p.role === null)).toBe(true);
     // A fresh client starts counting its inputs again.
-    t.engine.input(sheriff.id, { seq: 0, dx: 1, dy: 0, run: false });
+    t.engine.input(sheriff.id, { seq: 0, dx: 1, dy: 0 });
     expect(sheriff.input.dx).toBe(1);
     t.until('DAWN');
     t.until('DISCUSSION');
@@ -276,7 +276,7 @@ describe('town life', () => {
     touch(t, p, 'i_drink_saloon');
     expect(t.engine.snapshot(p.id)!.you.busyUntil).toBeGreaterThan(t.m.now);
     t.run(300);
-    t.engine.input(p.id, { seq: 1, dx: 1, dy: 0, run: false });
+    t.engine.input(p.id, { seq: 1, dx: 1, dy: 0 });
     t.run(100);
     expect(p.interacting).toBeNull();
   });

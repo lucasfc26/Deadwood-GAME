@@ -12,12 +12,13 @@ Atualizado em 28/12/2026. "Verificado" quer dizer que foi executado, não apenas
 | 6. Julgamento | Pronta | Acusação, defesa, voto, empate e sentença jogados no navegador |
 | 7. Conteúdo | Pronta, com ressalvas | Eventos, loja, progressão. Ver "Falta" |
 | 8. Arte e áudio | Pronta, com ressalva | Revisão visual no jogo. Áudio medido (volume, afinação, sem distorção), mas ainda não ouvido por uma pessoa |
-| 9. Testes e publicação | Parcial | Pilha de produção exercitada em Docker no Windows, com HTTPS de teste. Falta o servidor Ubuntu |
+| 9. Testes e publicação | Parcial | Pilha de produção exercitada em Docker no Windows, com HTTPS de teste. Entrada pela MaselCorp Games testada com a API real. Falta o servidor Ubuntu |
 
 ## Falta
 
-- Instalar no servidor Ubuntu, com domínio e certificado reais (roteiro em `DEPLOY.md`).
-- Login real com `launchToken` da MaselCorp Games.
+- Instalar no servidor Ubuntu, ao lado da loja (roteiro em `DEPLOY.md`). O login pela loja já foi testado com a API dela, em um
+  banco descartável.
+- Rever salas de 6 jogadores (Cidade vence 79% das simulações) e de 10 (39%). Ver `GAME_DESIGN.md`.
 - Partidas com pessoas: balanceamento, clareza das regras e som. Os números atuais vêm de agentes quase aleatórios.
 - Ouvir o áudio inteiro, começando pelas vozes sintéticas (grito, coiote, cavalo, galo), a gaita e o tiro. Página de teste:
   `npx vite --port 5184 --strictPort` em `apps/client`, depois `/src/audio/dev.html`.
@@ -26,7 +27,17 @@ Atualizado em 28/12/2026. "Verificado" quer dizer que foi executado, não apenas
 - Desenhar o cavalo comprado na loja (hoje aparece como nome e cor).
 - Voz por proximidade (WebRTC) e painel de administração visual: hoje a administração é só por API.
 
+## Acrescentado depois do primeiro teste com o autor
+
+Bots no lobby, partida "Aprender jogando", dicas, seta e contorno amarelos do recado, escadas a pé, assentos e esconderijos
+de verdade. Verificado no navegador e por testes.
+
+Depois: velocidade única, sem corrida; julgamento na delegacia; condenado preso na cela, com o fantasma livre; mãos e braços
+dos personagens corrigidos.
+
 ## Diferença em relação ao roadmap original
 
-Salas de 6 e 7 jogadores usam 4/1/1 e 4/1/2 (cidade/gangue/neutros) em vez de 3/2/1 e 4/2/1, porque com dois
-criminosos a gangue vencia cerca de 75% das simulações. O anfitrião pode ajustar a composição.
+Salas de 6 jogadores usam 4/1/1 (cidade/gangue/neutros) em vez de 3/2/1, que dá só 23% de vitórias à cidade; 4/1/1 dá 79%, e
+nenhuma das duas equilibra. Salas de 7 voltaram ao 4/2/1 do roadmap. O anfitrião pode ajustar a composição.
+
+O condenado não é enforcado na praça: fica preso na delegacia, onde também acontece a votação.

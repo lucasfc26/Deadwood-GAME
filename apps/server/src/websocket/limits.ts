@@ -19,6 +19,7 @@ export const EVENT_RATES: Record<ClientEvent, readonly [number, number]> = {
   'room:appearance': [1, 10],
   'room:settings': [5, 20], // sliders
   'room:kick': [1, 11],
+  'room:add_bots': [1, 12],
   'room:transfer': [1, 4],
   'room:start': [1, 5],
   'room:close': [1, 3],

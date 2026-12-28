@@ -3,7 +3,7 @@ import { createWorld, generateTown, type MatchCommand, type World } from '@deadw
 import { Rng, type MatchSettings, type RoleId } from '@deadwood/shared';
 // The Rules team's scripted players: dev only, never reachable from index.html.
 import { DeadwoodMatch } from '../../../../../packages/game-core/src/match/engine';
-import { Agent } from '../../../../../packages/game-core/src/match/testing/agents';
+import { Agent } from '../../../../../packages/game-core/src/match/agent';
 
 export type Emit = <E extends ServerEvent>(event: E, payload: ServerEvents[E]) => void;
 export interface LocalMatchOptions {
@@ -70,7 +70,9 @@ export class LocalMatch {
       const s = this.engine.snapshot(a.id);
       if (!s) continue;
       if (me) mine = s;
-      if (think && (!me || alsoMe) && this.now % 250 < 50) a.think(s);
+      if (!think || (me && !alsoMe)) continue;
+      if (this.now % 250 < 50) a.think(s);
+      else a.steer(s.you);
     }
     return mine;
   }

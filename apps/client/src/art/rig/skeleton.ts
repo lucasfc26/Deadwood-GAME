@@ -131,6 +131,8 @@ export const restPose = (): Pose => ({
 });
 
 const D = Math.PI / 180;
+/** How far the palms turn from facing forward to facing the thighs, degrees. The fingers close towards the palm. */
+export const PALM_TURN = 62;
 const X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
 const ZERO = new THREE.Vector3(0, 0, 0);
 
@@ -211,7 +213,10 @@ export class Skeleton {
       h.copy(W[B[low]] as THREE.Matrix4).setPosition(ZERO);
       this.tmp.makeRotationFromEuler(new THREE.Euler(a.rx * D, s * a.ry * D, s * a.rz * D, 'YXZ'));
       h.multiply(this.tmp).setPosition(end);
-      this.child(fing, hand, { rx: a.fist * -78, ry: 0, rz: 0 });
+      this.child(fing, hand, { rx: 0, ry: 0, rz: 0 });
+      const turn = s * -PALM_TURN * D;
+      this.tmp.makeRotationY(turn).multiply(this.tmp2.makeRotationX(a.fist * -78 * D)).multiply(this.tmp2.makeRotationY(-turn));
+      (W[B[fing]] as THREE.Matrix4).multiply(this.tmp);
     }
     const rootOnly = root;
     for (const [s, l, th, sh, ft] of [[1, p.legL, 'thighL', 'shinL', 'footL'], [-1, p.legR, 'thighR', 'shinR', 'footR']] as const) {

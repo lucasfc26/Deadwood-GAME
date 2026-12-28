@@ -1,4 +1,4 @@
-import type { AuditEntry, MatchCommand, MatchEngine, Outbound } from '@deadwood/game-core';
+import { BOT_THINK_MS, type AuditEntry, type Bot, type MatchCommand, type MatchEngine, type Outbound } from '@deadwood/game-core';
 import type { Ack, GameResult, GameStart, MoveInput, Snapshot } from '@deadwood/protocol';
 import { SIM, type PlayerId } from '@deadwood/shared';
 import { now } from '../common/clock.js';
@@ -12,6 +12,7 @@ const log = createLog('match');
 const MAX_BEHIND_MS = 5 * SIM.TICK_MS;
 /** One bad tick may be a one-off; this many in a row means the match is beyond repair. */
 const MAX_CONSECUTIVE_ERRORS = 20;
+const THINK_EVERY = Math.round(BOT_THINK_MS / SIM.TICK_MS);
 
 export interface MatchSink {
   /** Is this player here, connected and synchronised? */
@@ -41,6 +42,8 @@ export class MatchHost {
   private nextAt = now();
   private errors = 0;
   private stopped = false;
+  private steps = 0;
+  private readonly brokenBots = new Set<PlayerId>();
   private readonly resultSentTo = new Set<PlayerId>();
 
   constructor(
@@ -48,6 +51,7 @@ export class MatchHost {
     readonly playerIds: readonly PlayerId[],
     private readonly sink: MatchSink,
     private readonly hooks: MatchHooks,
+    private readonly bots: readonly Bot[] = [],
   ) {}
 
   get id(): string {
@@ -104,6 +108,7 @@ export class MatchHost {
       if (snapshot) this.sink.state(id, snapshot);
     }
     this.flush();
+    this.think();
     const result = this.engine.finished ? this.engine.result() : null;
     if (!result) return;
     this.stop();
@@ -113,10 +118,36 @@ export class MatchHost {
     this.hooks.finished(this, result);
   }
 
+  /** Bots take turns, so that no step pays for all of them. What they do is delivered with the next step. */
+  private think(): void {
+    this.steps += 1;
+    this.bots.forEach((bot, i) => {
+      this.forBot(bot, () => {
+        if ((this.steps + i) % THINK_EVERY !== 0) {
+          const at = this.engine.whereIs(bot.id);
+          if (at) bot.steer(at);
+          return;
+        }
+        const snapshot = this.engine.snapshot(bot.id);
+        if (snapshot) bot.think(snapshot);
+      });
+    });
+  }
+  /** A bot that trips stands still for a moment; the match goes on. */
+  private forBot(bot: Bot, act: () => void): void {
+    try {
+      act();
+    } catch (err) {
+      if (!this.brokenBots.has(bot.id)) log.error('bot failed', { matchId: this.id, botId: bot.id, err });
+      this.brokenBots.add(bot.id);
+    }
+  }
+
   private flush(): void {
     for (const message of this.engine.drain()) {
       this.observe(message);
       for (const id of message.to) this.sink.deliver(id, message);
+      for (const bot of this.bots) if (message.to.includes(bot.id)) this.forBot(bot, () => bot.receive(message));
     }
     this.audit.push(...this.engine.drainAudit());
   }

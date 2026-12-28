@@ -16,6 +16,10 @@ export interface Settings {
   chatOpen: boolean;
   roleOpen: boolean;
   minimapOpen: boolean;
+  /** The plaque that says what to do next. */
+  tips: boolean;
+  /** Set the first time this person walks, so that the first tip is not repeated. */
+  walked: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -30,6 +34,8 @@ export const DEFAULT_SETTINGS: Settings = {
   chatOpen: true,
   roleOpen: true,
   minimapOpen: true,
+  tips: true,
+  walked: false,
 };
 
 const clamp = (v: unknown, min: number, max: number, fallback: number) =>
@@ -57,6 +63,8 @@ export function sanitizeSettings(raw: unknown): Settings {
     chatOpen: bool(r.chatOpen, d.chatOpen),
     roleOpen: bool(r.roleOpen, d.roleOpen),
     minimapOpen: bool(r.minimapOpen, d.minimapOpen),
+    tips: bool(r.tips, d.tips),
+    walked: bool(r.walked, d.walked),
   };
 }
 

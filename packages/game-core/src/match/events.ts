@@ -117,7 +117,7 @@ export function stepEvents(m: Match): boolean {
       if (e.def.weather) m.weather = e.def.weather;
       for (const fx of e.def.effects) EFFECTS[fx.type]?.start(m, e, fx);
       notify(m, m.players, 'event', msg(e.def.descKey), { icon: e.def.icon });
-      record(m, 2, msg('timeline.event', { event: msg(e.def.nameKey) }), [], m.map.trial.center);
+      record(m, 2, msg('timeline.event', { event: msg(e.def.nameKey) }), [], m.map.plaza);
       audit(m, 'event_start', null, null, { event: e.def.id });
     }
   }

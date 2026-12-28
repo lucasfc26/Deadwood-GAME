@@ -11,6 +11,30 @@ import { drawLabel, drawToken, fitTown, project, sizeCanvas } from './mapDraw';
 
 const RADIUS_TILES = 15;
 
+const errandAt = () => useMatch.getState().self?.objectives.find((o) => o.kind === 'errand' && !o.done && o.at)?.at ?? null;
+
+/** Yellow pin with a dark rim, or an arrow when the place lies beyond the edge. */
+function drawErrand(g: CanvasRenderingContext2D, x: number, y: number, r: number, turn: number | null): void {
+  g.save();
+  g.translate(x, y);
+  g.fillStyle = '#ffd21f';
+  g.strokeStyle = '#1d1511';
+  g.lineWidth = 2;
+  g.lineJoin = 'round';
+  g.beginPath();
+  if (turn === null) {
+    g.arc(0, -r * 1.5, r * 0.85, Math.PI * 0.8, Math.PI * 2.2);
+    g.lineTo(0, 0);
+  } else {
+    g.rotate(turn);
+    g.moveTo(r, 0); g.lineTo(-r * 0.7, -r); g.lineTo(-r * 0.2, 0); g.lineTo(-r * 0.7, r);
+  }
+  g.closePath();
+  g.fill();
+  g.stroke();
+  g.restore();
+}
+
 function paintMinimap(el: HTMLCanvasElement, town: TownView, data: MinimapData): void {
   const s = sizeCanvas(el);
   if (!s) return;
@@ -39,6 +63,24 @@ function paintMinimap(el: HTMLCanvasElement, town: TownView, data: MinimapData):
     }
     const seat = seatOf(players, o.id, safe);
     drawToken(g, p.x, p.y, 7.5, seat?.color ?? '#cbb48a', seat?.index ?? 0);
+  }
+  const goal = errandAt();
+  if (goal) {
+    const home = town.map.buildings.find((b) => b.id === goal.buildingId)?.rect;
+    if (home) {
+      const c = [[home.x, home.y], [home.x + home.w, home.y], [home.x + home.w, home.y + home.h], [home.x, home.y + home.h]].map(([x, y]) => at(x!, y!));
+      g.beginPath();
+      c.forEach((q, i) => (i === 0 ? g.moveTo(q.x, q.y) : g.lineTo(q.x, q.y)));
+      g.closePath();
+      g.strokeStyle = '#ffd21f'; g.lineWidth = 2.5; g.stroke();
+    }
+    const p = at(goal.x, goal.y);
+    const dx = p.x - w / 2;
+    const dy = p.y - h / 2;
+    const reach = Math.min(w, h) / 2 - 14;
+    const d = Math.hypot(dx, dy);
+    if (d > reach) drawErrand(g, w / 2 + (dx / d) * reach, h / 2 + (dy / d) * reach, 9, Math.atan2(dy, dx));
+    else drawErrand(g, p.x, p.y, 8, null);
   }
   const v = vectorFromFacing(data.you.facing);
   g.save();
@@ -115,6 +157,21 @@ export function MapPanel({ onClose }: { onClose: () => void }) {
         g.beginPath(); g.moveTo(c.x, c.y); g.arc(c.x, c.y - 13, 7, Math.PI * 0.8, Math.PI * 2.2); g.closePath();
         g.fillStyle = '#8d3832'; g.fill(); g.strokeStyle = '#fff4d6'; g.lineWidth = 1.5; g.stroke();
       }
+      const goal = errandAt();
+      if (goal) {
+        const home = town.map.buildings.find((b) => b.id === goal.buildingId)?.rect;
+        if (home) {
+          g.beginPath();
+          [[home.x, home.y], [home.x + home.w, home.y], [home.x + home.w, home.y + home.h], [home.x, home.y + home.h]].forEach(([x, y], i) => {
+            const c = project(p, x!, y!);
+            if (i === 0) g.moveTo(c.x, c.y); else g.lineTo(c.x, c.y);
+          });
+          g.closePath();
+          g.lineJoin = 'round'; g.lineWidth = 7; g.strokeStyle = '#1d1511'; g.stroke(); g.lineWidth = 4; g.strokeStyle = '#ffd21f'; g.stroke();
+        }
+        const c = project(p, goal.x, goal.y);
+        drawErrand(g, c.x, c.y, 11, null);
+      }
       const data = game.minimap.value;
       if (!data) return;
       for (const o of data.others) {
@@ -136,7 +193,7 @@ export function MapPanel({ onClose }: { onClose: () => void }) {
   return (
     <Modal title={town?.map.lore.townName ?? t('map.title')} onClose={onClose} className="modal-xl map-modal">
       <canvas ref={ref} className="map-canvas" role="img" aria-label={t('map.title')} />
-      <p className="map-legend"><span><i className="dot-you" />{t('map.you')}</span><span><i className="dot-pin" />{t('map.evidence')}</span><span><i className="dot-shape" />{t('map.shape')}</span><span className="grow" />{t('map.note')}</p>
+      <p className="map-legend"><span><i className="dot-you" />{t('map.you')}</span><span><i className="dot-goal" />{t('map.errand')}</span><span><i className="dot-pin" />{t('map.evidence')}</span><span><i className="dot-shape" />{t('map.shape')}</span><span className="grow" />{t('map.note')}</p>
     </Modal>
   );
 }

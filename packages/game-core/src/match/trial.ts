@@ -2,9 +2,10 @@ import type { TrialState } from '@deadwood/protocol';
 import type { PlayerId } from '@deadwood/shared';
 import { facingFromVector } from '@deadwood/shared';
 import { audit, credit, cue, living, msg, notify, record, send } from './core.js';
-import { cancelActivity, dropBody, kill } from './bodies.js';
+import { cancelActivity, dropBody } from './bodies.js';
 import { fail } from './errors.js';
 import { onVerdict } from './goals.js';
+import { imprison } from './jail.js';
 import type { Match, Player, Trial } from './state.js';
 
 /**
@@ -33,8 +34,8 @@ export function openTrial(m: Match): void {
     p.carrying = null;
     p.selfDirty = true;
   });
-  // Spectators without the ghost option watch from the edge of the square.
-  if (!m.settings.rules.ghosts) for (const p of m.players) if (!p.alive) p.pos = { x: center.x, y: center.y, level: 0 };
+  // Without the ghost option the dead watch from the middle of the hall, and prisoners from their cell.
+  if (!m.settings.rules.ghosts) for (const p of m.players) if (!p.alive && !p.cell) p.pos = { x: center.x, y: center.y, level: 0 };
   cue(m, 'bell', { x: center.x, y: center.y, level: 0 }, 60, { floor: 0.4 });
 }
 
@@ -178,7 +179,7 @@ export function noTrialNeeded(m: Match): void {
   t.verdict = { condemned: null, reason: 'no_accusation', tally: {}, role: null };
 }
 
-/** Carries out the sentence. The role is shown only if the house rules say so. */
+/** Carries out the sentence: a cell for the rest of the match. The role is shown only if the house rules say so. */
 export function executeSentence(m: Match): void {
   const t = m.trial as Trial;
   const p = t.condemned ? m.byId.get(t.condemned) : undefined;
@@ -190,7 +191,7 @@ export function executeSentence(m: Match): void {
   }
   const reveal = m.settings.voting.revealRole;
   record(m, 3, msg('timeline.condemned', { name: p.name, role: msg(`role.${p.role.id}.name`) }), [p.id], p.pos);
-  kill(m, p, 'gallows', null);
+  imprison(m, p);
   p.publiclyDead = true;
   p.publicRole ||= reveal;
   if (t.verdict && reveal) t.verdict = { ...t.verdict, role: p.role.id };

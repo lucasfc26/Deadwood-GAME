@@ -4,8 +4,8 @@ const row = (town: number, gang: number, neutral: number): Composition => ({ tow
 
 /** Default split per player count (roadmap section 7). */
 export const COMPOSITION_TABLE: Readonly<Record<number, Composition>> = {
-  4: row(2, 1, 1), 5: row(3, 1, 1), 6: row(4, 1, 1), 7: row(4, 1, 2), 8: row(4, 2, 2),
-  9: row(5, 2, 2), 10: row(6, 2, 2), 11: row(6, 3, 2), 12: row(7, 3, 2),
+  4: row(2, 1, 1), 5: row(3, 1, 1), 6: row(4, 1, 1), 7: row(4, 2, 1), 8: row(4, 2, 2),
+  9: row(5, 2, 2), 10: row(5, 3, 2), 11: row(6, 3, 2), 12: row(7, 3, 2),
 };
 /** Chaos trades townsfolk for wildcards once there is room for them. */
 export const CHAOS_COMPOSITION_TABLE: Readonly<Record<number, Composition>> = {

@@ -13,6 +13,8 @@ export interface Member {
   synced: boolean;
   disconnectedAt: number | null;
   platformId: string | null;
+  /** Played by this server: always ready and present, and no reason to keep a room open. */
+  isBot: boolean;
 }
 
 export interface Room {
@@ -37,12 +39,14 @@ export interface Room {
   desertedAt: number | null;
 }
 
+export const people = (room: Room): Member[] => [...room.members.values()].filter((m) => !m.isBot);
+
 export function roomState(room: Room): RoomState {
   return {
     id: room.id, code: room.code, name: room.name, isPublic: room.isPublic, hasPassword: room.passwordHash !== null,
     hostId: room.hostId, settings: room.settings, status: room.status, createdAt: room.createdAt,
-    members: [...room.members.values()].map(({ id, name, level, appearance, ready, connected }): RoomMember => (
-      { id, name, level, appearance, ready, connected, isHost: id === room.hostId })),
+    members: [...room.members.values()].map(({ id, name, level, appearance, ready, connected, isBot }): RoomMember => (
+      { id, name, level, appearance, ready, connected, isHost: id === room.hostId, isBot })),
   };
 }
 

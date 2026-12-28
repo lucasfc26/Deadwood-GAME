@@ -8,6 +8,8 @@ export interface RoomMember {
   ready: boolean;
   connected: boolean;
   isHost: boolean;
+  /** Played by the server. Always ready, never the host. */
+  isBot: boolean;
 }
 export interface RoomState {
   id: string;

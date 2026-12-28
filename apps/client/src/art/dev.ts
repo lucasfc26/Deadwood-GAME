@@ -178,12 +178,12 @@ async function townView(): Promise<void> {
   if (q.get('page')) { art.pages.forEach((c, i) => g.drawImage(c, (i % 4) * 500, Math.floor(i / 4) * 500, 490, (490 * c.height) / c.width)); return; }
   const inside = q.get('inside'), level = Number(q.get('level') ?? 0);
   const place = inside ? map.buildings.find((b) => b.id === inside) : undefined;
-  const cx = Number(q.get('cx') ?? (place ? place.rect.x + place.rect.w / 2 : map.trial.center.x)), cy = Number(q.get('cy') ?? (place ? place.rect.y + place.rect.h / 2 : map.trial.center.y)), s = worldToScreen(cx, cy, level * STOREY);
+  const cx = Number(q.get('cx') ?? (place ? place.rect.x + place.rect.w / 2 : map.plaza.x)), cy = Number(q.get('cy') ?? (place ? place.rect.y + place.rect.h / 2 : map.plaza.y)), s = worldToScreen(cx, cy, level * STOREY);
   const shown = art.pieces.filter((p) => p.visibility === 'always' || (p.visibility === 'shell' ? p.buildingId !== inside : p.buildingId === inside && p.level === level));
   const pages = [...art.pages], frames = { ...art.frames }, pieces = [...shown], n = Number(q.get('actors') ?? 0);
   if (n > 0) {
     await e.warmUp('character');
-    const rng = new Rng('cast'), sl = new Slicer(), anims: AnimId[] = ['idle', 'walk', 'talk', 'run', 'vote'];
+    const rng = new Rng('cast'), sl = new Slicer(), anims: AnimId[] = ['idle', 'walk', 'talk', 'vote'];
     for (let i = 0; i < n; i++) {
       const c = await bakeCharacterSheet(e, randomAppearance(rng, all), sl), a = anims[i % 5] as AnimId, r = c.frame(a, (i % 5) as Facing, 2), f = c.frames[r.key] as BakedFrame, k = art.scale / c.scale;
       const cv = document.createElement('canvas'); cv.width = Math.ceil(f.w * k); cv.height = Math.ceil(f.h * k); (cv.getContext('2d') as CanvasRenderingContext2D).drawImage(c.pages[f.page] as HTMLCanvasElement, f.x, f.y, f.w, f.h, 0, 0, f.w * k, f.h * k);

@@ -1,5 +1,5 @@
 import { standingSpot, withinReach, type World } from '@deadwood/game-core';
-import { SIM, type Door, type Interactable, type WorldPos } from '@deadwood/shared';
+import { SIM, type Door, type Interactable, type Vec2, type WorldPos } from '@deadwood/shared';
 import type { Steering } from '../sim/predictor';
 
 const SHUT = (): boolean => false;
@@ -15,7 +15,6 @@ export class Autopilot {
   private readonly doors: { item: Interactable; def: Door }[];
   /** What to use on arrival. */
   private goal: Interactable | null = null;
-  run = false;
 
   constructor(private readonly world: World, private readonly use: (id: string) => void, private readonly isOpen: (doorId: string) => boolean) {
     const defs = new Map(world.map.doors.map((d) => [d.id, d]));
@@ -38,7 +37,12 @@ export class Autopilot {
 
   /** Walks to an object and uses it. The spot is on the side of the wall from which it can be reached. */
   goUse(from: WorldPos, item: Interactable): boolean {
-    if (!this.go(from, standingSpot(this.world, item), true) && !this.goAround(from, item)) return false;
+    if (item.kind === 'stairs') {
+      // Stairs are not used but climbed: the goal is their other end.
+      const s = this.world.map.stairs.find((x) => x.id === item.refId);
+      return s !== undefined && this.go(from, item.level === 0 ? { ...s.top, level: 1 } : { ...s.bottom, level: 0 });
+    }
+    if (!this.go(from, standingSpot(this.world, item)) && !this.goAround(from, item)) return false;
     this.goal = item;
     return true;
   }
@@ -48,12 +52,12 @@ export class Autopilot {
       const a = (k * Math.PI) / 6;
       const r = item.radius * (k < 12 ? 0.75 : 1.15);
       const spot = { x: item.x + Math.cos(a) * r, y: item.y + Math.sin(a) * r, level: item.level };
-      if (this.world.isFree(spot, SHUT) && withinReach(this.world, spot, item, SHUT) && this.go(from, spot, true)) return true;
+      if (this.world.isFree(spot, SHUT) && withinReach(this.world, spot, item, SHUT) && this.go(from, spot)) return true;
     }
     return false;
   }
 
-  go(from: WorldPos, to: WorldPos, run: boolean): boolean {
+  go(from: WorldPos, to: WorldPos): boolean {
     const path = this.world.findPath(from, this.world.nearestFree(to));
     if (!path || path.length === 0) return false;
     this.path = path;
@@ -62,7 +66,6 @@ export class Autopilot {
     this.best = Infinity;
     this.knocks = 0;
     this.goal = null;
-    this.run = run;
     return true;
   }
 
@@ -89,12 +92,24 @@ export class Autopilot {
       return;
     }
     if (to.level !== pos.level) {
-      // The next point is on another floor: we are standing at the stairs.
-      if (this.waiting-- > 0) return;
-      const stairs = this.nearest(pos, 'stairs', 2.4);
-      if (!stairs) this.cancel();
-      else this.use(stairs.id);
-      this.waiting = 16;
+      // Walking into the steps may have climbed them already, a little before the end of the leg.
+      const resume = path.findIndex((p, i) => i > this.index && p.level === pos.level && Math.hypot(p.x - pos.x, p.y - pos.y) < 1.5);
+      if (resume > 0) {
+        this.index = resume;
+        this.best = Infinity;
+        return this.steer(pos, out);
+      }
+      // Otherwise we are standing in front of them: walk on.
+      const ends = this.stairsAt(pos);
+      if (!ends || this.waiting++ > 20) {
+        this.cancel();
+        return;
+      }
+      const dx = ends.there.x - pos.x;
+      const dy = ends.there.y - pos.y;
+      const d = Math.hypot(dx, dy);
+      out.dx = dx / d;
+      out.dy = dy / d;
       return;
     }
     const dx = to.x - pos.x;
@@ -117,9 +132,8 @@ export class Autopilot {
       this.cancel();
       return;
     }
-    out.run = this.run && (d > 0.5 || this.index < path.length - 1);
     // The last step before a corner is shortened to land on it: cutting corners catches on door jambs.
-    const step = ((out.run ? SIM.RUN_SPEED : SIM.WALK_SPEED) * SIM.TICK_MS) / 1000;
+    const step = (SIM.WALK_SPEED * SIM.TICK_MS) / 1000;
     // The server takes anything below 0.05 for a tired joystick.
     const k = Math.min(1, Math.max(0.06, d / step));
     out.dx = (dx / d) * k;
@@ -140,17 +154,12 @@ export class Autopilot {
     return null;
   }
 
-  private nearest(pos: WorldPos, kind: Interactable['kind'], reach: number): Interactable | null {
-    let found: Interactable | null = null;
-    let min = reach;
-    for (const i of this.world.map.interactables) {
-      if (i.kind !== kind || i.level !== pos.level) continue;
-      const d = Math.hypot(i.x - pos.x, i.y - pos.y);
-      if (d < min) {
-        min = d;
-        found = i;
-      }
+  /** The end of the stairs the walker is standing at, and the other one. */
+  private stairsAt(pos: WorldPos): { here: Vec2; there: Vec2 } | null {
+    for (const s of this.world.map.stairs) {
+      const [here, there] = pos.level === 0 ? [s.bottom, s.top] : [s.top, s.bottom];
+      if (Math.hypot(here.x - pos.x, here.y - pos.y) < 1) return { here, there };
     }
-    return found;
+    return null;
   }
 }

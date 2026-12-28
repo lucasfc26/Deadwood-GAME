@@ -46,7 +46,8 @@ const world = createWorld(generateTown(seed));
 | Portas e janelas | O ponto de interação fica na própria aresta. Não use `lineOfSight` até ele. |
 | `Prop.solid` | Já vem girado. As medidas em rotação 0 estão em `PROP_SPECS`, exportado para a equipe de Arte. |
 | Áreas | Ordem do específico ao geral; ids `area_<n>_<tipo>`. A plataforma é `station` com `buildingId: null`. |
-| Júri | 12 assentos em arco aberto para o fundo da tela; `stand` fica na abertura, de frente para a câmera. |
+| Júri | `court.ts`: 12 lugares em roda no salão da delegacia (`trial.seats`), `stand` para o acusado e pelo menos 6 lugares de preso (`trial.cells`), da cela mais próxima para a mais distante. |
+| Praça | `TownMap.plaza` é o ponto de referência da validação e dos spawns. |
 | Trem | A locomotiva e os vagões na plataforma são props fixos e sólidos em toda cidade. |
 
 ### Tipos de cômodo

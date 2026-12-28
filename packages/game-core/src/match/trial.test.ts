@@ -1,7 +1,7 @@
 import type { MatchSettings } from '@deadwood/shared';
 import { describe, expect, it } from 'vitest';
 import type { Player } from './state.js';
-import { accuse, matchWith, nonce, say, vote, type TestMatch } from './testing/fixture.js';
+import { accuse, matchWith, nonce, say, touch, vote, type TestMatch } from './testing/fixture.js';
 
 const refused = (key: string) => ({ ok: false, error: expect.objectContaining({ key }) });
 const SIX = ['sheriff', 'doctor', 'hunter', 'bandit', 'forger', 'survivor'] as const;
@@ -32,7 +32,7 @@ describe('trial', () => {
     const [a, b, c, d] = t.p as [Player, Player, Player, Player];
     expect(accuse(t, a, d.id)).toEqual(refused('error.accuse_later'));
     t.run(3500);
-    t.engine.input(a.id, { seq: 1, dx: 1, dy: 0, run: true });
+    t.engine.input(a.id, { seq: 1, dx: 1, dy: 0 });
     const before = { ...a.pos };
     t.run(500);
     expect(a.pos).toEqual(before);
@@ -88,7 +88,48 @@ describe('trial', () => {
     expect(a.deeds.get('right_vote')).toBe(1);
     expect(a.deeds.get('exposed_outlaw')).toBe(1);
     t.until('DAY');
-    expect(t.m.bodies[0]).toMatchObject({ stage: 'wake', placeName: 'Cemitério' });
+    // Condemned means locked up: nothing for the cemetery, and everybody can see the prisoner.
+    expect(t.m.bodies).toHaveLength(0);
+    expect(t.engine.startPayload(c.id).players[3]!.cell).toEqual(t.m.map.trial.cells[0]);
+    expect(t.engine.startPayload(c.id).players.filter((p) => p.cell)).toHaveLength(1);
+  });
+
+  it('locks the condemned up for good while their ghost walks free', () => {
+    const t = matchWith([...SIX]);
+    const office = t.m.map.buildings.find((b) => b.kind === 'sheriff_office')!;
+    const [cell] = t.m.map.trial.cells;
+    // The fixture has no cells: stand one in for the real thing.
+    const door = { id: 'd_cell', x: Math.floor(cell!.x), y: Math.floor(cell!.y), level: 0 as const, side: 'N' as const, buildingId: office.id, kind: 'cell' as const, style: 'bars' as const };
+    const handle = { id: 'i_cell', kind: 'door' as const, x: door.x + 0.5, y: door.y, level: 0 as const, radius: 1.5, buildingId: office.id, refId: door.id, durationMs: 0 };
+    t.m.map.doors.push(door);
+    t.m.doors.set(door.id, door);
+    t.m.interactables.set(handle.id, handle);
+    t.m.openDoors.add(door.id);
+    t.until('DISCUSSION');
+    t.run(3500);
+    const [a, , , d] = t.p as [Player, Player, Player, Player];
+    accuse(t, a, d.id);
+    ballot(t, [3, 3, 3, null, 3, 3]);
+    t.until('DAY');
+    expect(d).toMatchObject({ alive: false, publiclyDead: true, diedAt: { cause: 'prison' } });
+    expect(t.m.openDoors.has(door.id)).toBe(false);
+    a.pos = { x: handle.x, y: handle.y - 0.6, level: 0 };
+    expect(touch(t, a, handle.id)).toEqual(refused('error.cell_locked'));
+    // The ghost starts where the body stood and goes where it likes; the body does not.
+    const from = { ...d.pos };
+    expect(Math.hypot(from.x - cell!.x, from.y - cell!.y)).toBeGreaterThan(5);
+    for (let i = 1; i <= 20; i++) { t.engine.input(d.id, { seq: i, dx: 0, dy: -1 }); t.run(50); }
+    expect(d.pos.y).toBeLessThan(from.y - 1);
+    expect(d.cell).toEqual(cell);
+  });
+
+  it('keeps the player in the cell when the house rules forbid ghosts', () => {
+    const t = discussion((s) => void (s.rules.ghosts = false));
+    const d = t.p[3]!;
+    accuse(t, t.p[0]!, d.id);
+    ballot(t, [3, 3, 3, null, 3, 3]);
+    t.until('DAY');
+    expect(d.pos).toEqual({ ...d.cell, level: 0 });
   });
 
   it('three of six is not a majority; silence and abstention condemn nobody', () => {

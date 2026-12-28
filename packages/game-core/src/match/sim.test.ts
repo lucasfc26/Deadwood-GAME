@@ -145,7 +145,7 @@ describe('simulated matches', { timeout: 60_000 }, () => {
     let spent = 0;
     let seq = 0;
     while (now < T0 + 80000) {
-      if (ticks % 30 === 0) players.forEach((p, i) => engine.input(p.id, { seq: ++seq, dx: Math.cos(ticks + i), dy: Math.sin(ticks * 1.7 + i), run: i % 2 === 0 }));
+      if (ticks % 30 === 0) players.forEach((p, i) => engine.input(p.id, { seq: ++seq, dx: Math.cos(ticks + i), dy: Math.sin(ticks * 1.7 + i) }));
       now += 50;
       const t = performance.now();
       engine.tick(now);

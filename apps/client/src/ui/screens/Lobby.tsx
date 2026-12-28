@@ -34,11 +34,11 @@ function Poster({ member, mine, host, index, onAsk }: { member: RoomMember; mine
       <span className="poster-nail" aria-hidden />
       <span className="poster-figure"><Portrait appearance={member.appearance} size={320} full /><EffectLayer effect={wornId(member.appearance, 'effect')} />{horse && horse.colors.length ? <HorseTag def={horse} /> : null}</span>
       <span className="poster-name">{member.name}</span>
-      <span className="poster-sub">{t('profile.level', { n: member.level })}</span>
-      {!member.connected ? <span className="poster-stamp off">{t('lobby.offline')}</span> : member.isHost ? <span className="poster-stamp host"><Icon name="crown" />{t('lobby.host')}</span> : member.ready ? <span className="poster-stamp ready">{t('lobby.ready')}</span> : null}
+      <span className="poster-sub">{member.isBot ? t('lobby.botSub') : t('profile.level', { n: member.level })}</span>
+      {member.isBot ? <span className="poster-stamp bot">{t('lobby.bot')}</span> : !member.connected ? <span className="poster-stamp off">{t('lobby.offline')}</span> : member.isHost ? <span className="poster-stamp host"><Icon name="crown" />{t('lobby.host')}</span> : member.ready ? <span className="poster-stamp ready">{t('lobby.ready')}</span> : null}
       {host && !mine ? (
         <span className="poster-tools">
-          <IconButton icon="crown" label={t('lobby.transfer', { name: member.name })} onClick={() => onAsk({ kind: 'transfer', member })} />
+          {member.isBot ? null : <IconButton icon="crown" label={t('lobby.transfer', { name: member.name })} onClick={() => onAsk({ kind: 'transfer', member })} />}
           <IconButton icon="boot_out" label={t('lobby.kick', { name: member.name })} onClick={() => onAsk({ kind: 'kick', member })} />
         </span>
       ) : null}
@@ -69,6 +69,7 @@ export function LobbyScreen() {
   const [editing, setEditing] = useState(false);
   const [ask, setAsk] = useState<Ask>(null);
   const [busy, run] = useBusy();
+  const [adding, add] = useBusy();
   const hasRoom = room !== null;
   useEscape(() => setAsk({ kind: 'leave' }), hasRoom);
   useEffect(() => { audio.setMood('lobby'); }, [audio]);
@@ -77,6 +78,9 @@ export function LobbyScreen() {
   const host = room.hostId === me.id;
   const check = canStart(room, SIM.MIN_PLAYERS);
   const empty = Math.max(0, room.settings.maxPlayers - room.members.length);
+  const mayAdd = host && room.status === 'lobby' && empty > 0;
+  const addBots = (count: number) => void add(() => game.command('room:add_bots', { count }));
+  const askFor = (a: Ask) => { if (a?.kind === 'kick' && a.member.isBot) void game.command('room:kick', { playerId: a.member.id }); else setAsk(a); };
   const why = check.missing > 0 ? t('lobby.needMore', { n: check.missing }) : check.waiting.length > 0 ? t('lobby.waitingFor', { names: check.waiting.slice(0, 3).join(', ') + (check.waiting.length > 3 ? '…' : '') }) : t('lobby.allSet');
 
   return (
@@ -86,11 +90,16 @@ export function LobbyScreen() {
         <section className="wood board" aria-label={t('lobby.members')}>
           <header className="board-head">
             <h1>{room.name}</h1>
+            {mayAdd ? <Button variant="brass" size="sm" icon="users" busy={adding} disabled={!online} onClick={() => addBots(empty)}>{t('lobby.fillBots')}</Button> : null}
             <span className="board-count"><Icon name="users" />{t('rooms.count', { n: room.members.length, max: room.settings.maxPlayers })}</span>
           </header>
           <ul className={`posters n-${room.settings.maxPlayers > 8 ? 'many' : 'few'}`}>
-            {room.members.map((m, i) => <Poster key={m.id} member={m} mine={m.id === me.id} host={host && room.status === 'lobby'} index={i} onAsk={setAsk} />)}
-            {Array.from({ length: empty }, (_, i) => <li key={`e${i}`} className="poster poster-empty"><span className="poster-nail" aria-hidden /><Icon name="hat" /><small>{t('lobby.emptySeat')}</small></li>)}
+            {room.members.map((m, i) => <Poster key={m.id} member={m} mine={m.id === me.id} host={host && room.status === 'lobby'} index={i} onAsk={askFor} />)}
+            {Array.from({ length: empty }, (_, i) => (
+              <li key={`e${i}`} className="poster poster-empty"><span className="poster-nail" aria-hidden /><Icon name="hat" />
+                {mayAdd ? <Button variant="dark" size="sm" disabled={!online || adding} onClick={() => addBots(1)}>{t('lobby.addBot')}</Button> : <small>{t('lobby.emptySeat')}</small>}
+              </li>
+            ))}
           </ul>
         </section>
         <aside className="lobby-side">

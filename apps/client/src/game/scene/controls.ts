@@ -60,8 +60,7 @@ export class Controls {
     if (MOVE_KEYS[e.code]) {
       this.held.add(e.code);
       if (e.code.startsWith('Arrow')) e.preventDefault();
-    } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.held.add(e.code);
-    else if (e.code === 'KeyE' && !e.repeat) this.events.interact();
+    } else if (e.code === 'KeyE' && !e.repeat) this.events.interact();
     else if (e.code === 'Escape' && !e.repeat) this.events.cancel();
   }
 
@@ -79,10 +78,6 @@ export class Controls {
 
   muteHeld(): void {
     for (const k of this.held) if (MOVE_KEYS[k]) this.muted.add(k);
-  }
-
-  get running(): boolean {
-    return this.held.has('ShiftLeft') || this.held.has('ShiftRight');
   }
 
   /** Writes a world direction from screen-relative keys. Returns false when nothing is pressed. */
@@ -103,7 +98,6 @@ export class Controls {
     const len = Math.hypot(w.x, w.y);
     out.dx = w.x / len;
     out.dy = w.y / len;
-    out.run = this.running;
     return true;
   }
 

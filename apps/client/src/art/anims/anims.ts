@@ -77,9 +77,8 @@ const clips: Record<AnimId, Clip> = {
       p.hips.x = 0.012; p.hips.rz = 3; p.chest.rz = -3; // weight on one leg
       p.head.y = b * 0.004; p.head.rx = -2 + sin(t - 0.12) * 1.6; p.head.ry = 5 * sin(t * 1);
       p.hat.y = Math.max(0, sin(t - 0.2)) * 0.003;
-      arm(p.armL, { x: 0.27, y: -0.9 + b * 0.012, z: 0.1, rx: -6 });
-      // Thumb hooked near the belt
-      arm(p.armR, { x: 0.2, y: -0.66 + b * 0.014, z: 0.34, ex: 1, ez: -0.7, rz: -26, fist: 0.75 });
+      // Both arms hang straight at the sides
+      for (const a of [p.armL, p.armR]) arm(a, { x: 0.23, y: -0.965 + b * 0.008, z: 0.05, fist: 0.3 });
       leg(p.legL, { x: 0.03, yaw: 20, z: 0.02 }); leg(p.legR, { x: 0.012, yaw: 12, z: -0.012 });
       p.face.blink = Math.abs(t - 0.6) < 0.01 ? 1 : 0;
       p.drag.rx = 1.5 * b;
@@ -90,24 +89,10 @@ const clips: Record<AnimId, Clip> = {
     frames: 8, fps: 14, loop: true,
     pose(t, r) {
       const p = restPose();
-      gait(p, t, r, { stride: 0.185, lift: 0.075, bob: 0.02, lean: 5, sway: 0.055, air: 0 });
+      gait(p, t, r, { stride: 0.225, lift: 0.09, bob: 0.024, lean: 7, sway: 0.055, air: 0 });
       const s = cos(t);
       arm(p.armL, { x: 0.24, y: -0.86, z: -s * 0.55 + 0.1, ex: 0.7, rx: s * 12, fist: 0.6 });
       arm(p.armR, { x: 0.24, y: -0.86, z: s * 0.55 + 0.1, ex: 0.7, rx: -s * 12, fist: 0.6 });
-      return p;
-    },
-  },
-  run: {
-    frames: 8, fps: 17, loop: true,
-    pose(t, r) {
-      const p = restPose();
-      gait(p, t, r, { stride: 0.26, lift: 0.15, bob: 0.034, lean: 17, sway: 0.03, air: 0.12 });
-      const s = cos(t);
-      arm(p.armL, { x: 0.28, y: -0.42 - Math.abs(s) * 0.05, z: -s * 0.62 + 0.18, ex: 0.75, ey: -0.2, fist: 1, rx: -30 });
-      arm(p.armR, { x: 0.28, y: -0.42 - Math.abs(s) * 0.05, z: s * 0.62 + 0.18, ex: 0.75, ey: -0.2, fist: 1, rx: -30 });
-      p.face.open = 0.35; p.face.browTilt = 5;
-      p.hat.rx = -6 + cos(t * 2 - 0.25) * 5;
-      p.drag.rx = 34 + cos(t * 2 - 0.3) * 10;
       return p;
     },
   },

@@ -23,15 +23,15 @@ Trinta anos lendo gente por cima do bigode. À noite, observa alguém de perto e
 
 Estude alguém de perto. Ao amanhecer, você saberá se o comportamento era tranquilo, duvidoso ou suspeito. Pode errar.
 
-*Contrajogo:* Erra por natureza. "Incriminar" empurra a leitura para suspeito; vizinhos de ofício duvidoso também parecem culpados. Uma leitura é motivo de conversa, não de forca.
+*Contrajogo:* Erra por natureza. "Incriminar" empurra a leitura para suspeito; vizinhos de ofício duvidoso também parecem culpados. Uma leitura é motivo de conversa, não de cela.
 
 ### Delegado (`deputy`) · único
 
-Tem quatro pares de algemas e nenhuma paciência. Quem ele algema passa um bom tempo sem usar habilidades, correr ou se esconder.
+Tem quatro pares de algemas e nenhuma paciência. Quem ele algema passa um bom tempo sem usar habilidades nem se esconder.
 
 **Algemar** (`handcuff`): noite · alcance 2 · preparo 1,4 s · 1 por fase · 4 por partida · barulho 4
 
-Detém alguém por 35 segundos: sem habilidades, sem corrida, sem esconderijo. Quatro pares por partida.
+Detém alguém por 35 segundos: sem habilidades, sem esconderijo. Quatro pares por partida.
 
 *Contrajogo:* Exige encostar no alvo. O ferreiro corta as algemas e quem tem gazuas (Ladrão, Contrabandista) se solta na metade do tempo.
 
@@ -151,7 +151,7 @@ O trabalho sujo do bando, limpo na medida do possível. Pode matar uma pessoa po
 
 Mate alguém ao alcance do braço. Uma vez por noite. Se o dono da faca morrer, outro membro do bando a herda.
 
-*Contrajogo:* Vigília, colete, "Ás na Manga", testemunhas, luz, companhia. Correr antes do fim do golpe cancela tudo. Nos primeiros segundos da noite a faca não sai da bainha.
+*Contrajogo:* Vigília, colete, "Ás na Manga", testemunhas, luz, companhia. Afastar-se antes do fim do golpe cancela tudo. Nos primeiros segundos da noite a faca não sai da bainha.
 
 ### Falsificador (`forger`) · único
 
@@ -223,7 +223,7 @@ Transporta qualquer carga, viva ou nem tanto. Carrega corpos, varre pegadas e ab
 
 Ponha um corpo nas costas por até 40 segundos. Todos que o virem saberão que aquilo não é um saco de batatas.
 
-*Contrajogo:* Quem carrega não corre e é visto carregando. Algemas derrubam a carga. Uma busca encontra o corpo escondido.
+*Contrajogo:* Quem carrega é visto carregando. Algemas derrubam a carga. Uma busca encontra o corpo escondido.
 
 **Largar Corpo** (`drop_body`): dia e noite · sem alvo
 
@@ -299,7 +299,7 @@ Escapou de duas guerras, uma enchente e um casamento. Só quer continuar vivo po
 
 Uma chapa de fogão por baixo da camisa: resiste a um ataque até o amanhecer. Duas por partida.
 
-*Contrajogo:* Duas chapas por partida, um golpe cada. Não protege da forca nem de veneno.
+*Contrajogo:* Duas chapas por partida, um golpe cada. Não protege da cela nem de veneno.
 
 ### Coveiro Clandestino (`grave_robber`) · único
 

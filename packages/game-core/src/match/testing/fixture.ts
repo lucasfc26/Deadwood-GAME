@@ -30,7 +30,8 @@ export function fixtureMap(): TownMap {
   const map: TownMap = {
     seed: 'fixture', width: W, height: H, terrain: new Uint8Array(W * H).fill(TERRAINS.indexOf('sand')),
     floors: [new Uint8Array(W * H), new Uint8Array(W * H)], buildings: [], walls: [], doors: [], windows: [], props: [], interactables: [], lights: [],
-    stairs: [], areas: [], spawns: ring(14, 5), trial: { center: { x: 28, y: 22 }, seats: ring(12, 3.2), stand: { x: 28, y: 20 } },
+    stairs: [], areas: [], spawns: ring(14, 5), plaza: { x: 28, y: 22 },
+    trial: { center: { x: 28, y: 22 }, seats: ring(12, 3.2), stand: { x: 28, y: 20 }, cells: [0, 1, 2, 3, 4, 5].map((i) => ({ x: 15 + i, y: 8.2 })) },
     lore: { townName: 'Vila Teste', founded: 1870, story: { key: 'lore.story.1', params: {} }, mayor: 'Prefeita Zulmira', newspaper: 'O Boato' },
   };
   SPECS.forEach(([kind, x, y, items], n) => {

@@ -138,7 +138,7 @@ describe('town', () => {
     expect(setUp.behaviour_suspicious).toBeGreaterThan(80);
   });
 
-  it('deputy: handcuffs block abilities and running, the blacksmith cuts them, lockpicks halve them', () => {
+  it('deputy: handcuffs block abilities, the blacksmith cuts them, lockpicks halve them', () => {
     const t = duel('deputy', 'bandit', 'hunter', 'priest', 'sheriff');
     const [deputy, bandit, hunter] = t.p as [Player, Player, Player];
     expect(use(t, deputy, 'handcuff', { playerId: bandit.id })).toMatchObject(ok);
@@ -265,9 +265,9 @@ describe('town', () => {
     t.run(1100);
     t.m.openDoors.add('d_saloon');
     place(bandit, 7.5, 9.6);
-    t.engine.input(bandit.id, { seq: 1, dx: 0, dy: -1, run: false });
+    t.engine.input(bandit.id, { seq: 1, dx: 0, dy: -1 });
     t.run(1000);
-    t.engine.input(bandit.id, { seq: 2, dx: 0, dy: 0, run: false });
+    t.engine.input(bandit.id, { seq: 2, dx: 0, dy: 0 });
     sunrise(t);
     const e = has(t, watchman, 'stakeout')[0]!;
     expect(e.params['count']).toBe(1);
@@ -279,11 +279,11 @@ describe('town', () => {
     const t = duel('hunter', 'bandit', 'sheriff', 'priest', 'doctor');
     const [hunter, bandit] = t.p as [Player, Player];
     place(bandit, 12, 16);
-    t.engine.input(bandit.id, { seq: 1, dx: 1, dy: 0, run: false });
+    t.engine.input(bandit.id, { seq: 1, dx: 1, dy: 0 });
     t.run(2000);
     const sole = bandit.sole;
     expect(use(t, hunter, 'read_tracks')).toMatchObject(ok);
-    t.engine.input(bandit.id, { seq: 2, dx: 0, dy: 0, run: false });
+    t.engine.input(bandit.id, { seq: 2, dx: 0, dy: 0 });
     t.run(2700);
     expect(has(t, hunter, 'tracks')[0]!.params['sole']).toEqual({ key: `sole.${sole}` });
     // At least one other person wears the same pattern.

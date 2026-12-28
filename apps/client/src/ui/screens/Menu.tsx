@@ -55,6 +55,8 @@ function Signs() {
   const services = useServices();
   const [leaving, setLeaving] = useState(false);
   const guest = useSession((s) => s.me?.isGuest ?? false);
+  const online = useSession((s) => s.connection === 'online');
+  const [busy, run] = useBusy();
   const items = [
     { icon: 'hat', key: 'customize' }, { icon: 'shop', key: 'shop' }, { icon: 'user', key: 'profile' },
     { icon: 'chart', key: 'stats' }, { icon: 'help', key: 'howto' }, { icon: 'gear', key: 'settings' },
@@ -62,6 +64,8 @@ function Signs() {
   return (
     <nav className="signs" aria-label={t('menu.nav')}>
       <Button variant="primary" size="lg" className="sign-play" onClick={() => go('rooms')} autoFocus>{t('menu.play')}</Button>
+      <Button variant="brass" icon="help" busy={busy} disabled={!online} onClick={() => void run(() => services.game.practice())}>{t('menu.practice')}</Button>
+      <p className="sign-hint">{t('menu.practice.hint')}</p>
       <div className="sign-grid">
         {items.map((it) => (
           <button key={it.key} type="button" className="sign" onPointerEnter={() => sfx('ui_hover')} onClick={() => { sfx('ui_click'); go(it.key); }}>

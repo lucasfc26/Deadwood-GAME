@@ -18,8 +18,8 @@ interface Bubble {
 }
 
 /**
- * Names, speech and emotes: canvases drawn once at device resolution and placed on whole pixels, after lighting, so
- * they stay readable at any zoom and at midnight.
+ * Names, speech and emotes: canvases drawn once at device resolution and laid after lighting, so they stay readable
+ * at any zoom and at midnight.
  */
 export class Labels {
   /** One unit = one device pixel. */
@@ -29,6 +29,7 @@ export class Labels {
   private readonly names = new Map<string, Label>();
   private readonly bubbles = new Map<string, Bubble>();
   private readonly emotes = new Map<string, Bubble>();
+  private readonly rest = new WeakMap<Sprite, { x: number; y: number; calm: number }>();
   private readonly gl: WebGLRenderingContext | null;
 
   constructor(private readonly game: Phaser.Game) {
@@ -212,8 +213,7 @@ export class Labels {
     if (a.seen !== 'silhouette' && nameAlpha > 0) {
       const s = this.name(a);
       if (s) {
-        s.x = Math.round(x - s.region.ax) + s.region.ax;
-        s.y = Math.round(y);
+        this.settle(s, x, y);
         s.alpha = nameAlpha * (a.veiled || a.seen === 'ghost' ? 0.6 : 1);
         this.items.push(s);
         y -= 24 * this.view.dpr;
@@ -227,11 +227,24 @@ export class Labels {
       s.scaleX = s.scaleY = 1 + 0.35 * Math.sin(pop * Math.PI) * (1 - pop) - 0.4 * (1 - pop) * (1 - pop);
       s.alpha = Math.min(pop * 1.4, (b.life - b.age) / 0.25, 1);
       const half = s.region.w / 2 + 6;
-      s.x = Math.round(Math.max(half, Math.min(this.view.width - half, x)) - s.region.ax) + s.region.ax;
-      s.y = Math.round(Math.max(s.region.h + 6, y));
+      this.settle(s, Math.max(half, Math.min(this.view.width - half, x)), Math.max(s.region.h + 6, y));
       this.speech.push(s);
       y -= s.region.h;
     }
+  }
+
+  /** Whole pixels keep a resting label sharp; one that moves has to move as smoothly as its owner, or it trembles. */
+  private settle(s: Sprite, x: number, y: number): void {
+    const old = this.rest.get(s);
+    const still = old !== undefined && Math.abs(old.x - x) < 0.05 && Math.abs(old.y - y) < 0.05;
+    if (old) {
+      old.calm = still ? old.calm + 1 : 0;
+      old.x = x;
+      old.y = y;
+    } else this.rest.set(s, { x, y, calm: 0 });
+    const sharp = old !== undefined && old.calm > 6;
+    s.x = sharp ? Math.round(x - s.region.ax) + s.region.ax : x;
+    s.y = sharp ? Math.round(y) : y;
   }
 
   private clear(): void {

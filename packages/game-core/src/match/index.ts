@@ -6,4 +6,5 @@ import { DeadwoodMatch } from './engine.js';
 export const createMatch: CreateMatch = (opts) => new DeadwoodMatch(opts, createWorld(generateTown(opts.townSeed)));
 
 export { assignRoles, validateSettings } from './roster.js';
+export { Bot, BOT_THINK_MS } from './bot.js';
 export { standingSpot, withinReach } from './interact.js';

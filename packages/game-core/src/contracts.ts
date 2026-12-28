@@ -71,6 +71,8 @@ export interface AuditEntry {
 /** Authoritative simulation of one match. Single-threaded, synchronous and transport-agnostic. */
 export interface MatchEngine {
   readonly id: string;
+  /** The town of this match: the same one every client rebuilds from the seed. */
+  readonly world: World;
   readonly finished: boolean;
   /** Movement intention. Only the latest is kept; unknown players and stale seqs are ignored. */
   input(playerId: PlayerId, input: MoveInput): void;
@@ -82,6 +84,8 @@ export interface MatchEngine {
   drain(): Outbound[];
   /** Per-viewer state for this tick; null when nothing should be sent. */
   snapshot(playerId: PlayerId): Snapshot | null;
+  /** Where this player stands. Only for the player themself. */
+  whereIs(playerId: PlayerId): WorldPos | null;
   /** Everything one player may know; used at start and on reconnection. */
   startPayload(playerId: PlayerId): GameStart;
   phase(): PhaseInfo;

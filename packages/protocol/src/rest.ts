@@ -18,6 +18,10 @@ export type PlatformLoginBody = z.infer<typeof PlatformLoginBody>;
 export const BuyBody = z.object({ cosmeticId: z.string().min(1).max(40) });
 export type BuyBody = z.infer<typeof BuyBody>;
 
+export interface AuthEntry {
+  /** Set when only MaselCorp Games accounts may enter: the address of the store. */
+  storeUrl: string | null;
+}
 export interface AuthResponse {
   user: Me;
   /** Short-lived token used in the Socket.IO handshake (`auth.token`). */
@@ -46,7 +50,7 @@ export interface ProfileResponse {
   history: { matchId: string; playedAt: string; role: RoleId; won: boolean; survived: boolean; players: number; townName: string }[];
 }
 /**
- * POST /auth/register|login|guest|platform -> AuthResponse; POST /auth/logout; GET /auth/session -> AuthResponse
+ * POST /auth/register|login|guest|platform -> AuthResponse; POST /auth/logout; GET /auth/session -> AuthResponse; GET /auth/entry -> AuthEntry
  * GET /profile -> ProfileResponse; PUT /profile/appearance (Appearance) -> Me; POST /shop/buy (BuyBody) -> Me
  * GET /rooms -> RoomSummary[]; GET /health, /health/ready
  * Errors: { error: Msg }

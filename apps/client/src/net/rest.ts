@@ -1,10 +1,12 @@
 import type {
-  ApiError, AuthResponse, BuyBody, GuestBody, LoginBody, Me, PlatformLoginBody, ProfileResponse, RegisterBody, RoomSummary,
+  ApiError, AuthEntry, AuthResponse, BuyBody, GuestBody, LoginBody, Me, PlatformLoginBody, ProfileResponse, RegisterBody, RoomSummary,
 } from '@deadwood/protocol';
 import type { Appearance } from '@deadwood/shared';
 import { isMsg, NetError } from './errors';
 
 export interface RestApi {
+  /** How people sign in here. */
+  entry(): Promise<AuthEntry>;
   register(body: RegisterBody): Promise<AuthResponse>;
   login(body: LoginBody): Promise<AuthResponse>;
   guest(body: GuestBody): Promise<AuthResponse>;
@@ -49,6 +51,7 @@ export function createRestClient(base = '/api', fetcher: typeof fetch = (...a) =
   }
 
   return {
+    entry: () => call('GET', '/auth/entry'),
     register: (b) => call('POST', '/auth/register', b),
     login: (b) => call('POST', '/auth/login', b),
     guest: (b) => call('POST', '/auth/guest', b),

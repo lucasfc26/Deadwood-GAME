@@ -109,7 +109,6 @@ export const TOWN_TEXT = {
   'cause.knife': 'facada',
   'cause.gun': 'tiro',
   'cause.poison': 'veneno',
-  'cause.gallows': 'condenação',
   'phase.PREPARATION': 'Preparação',
   'phase.DAY': 'Dia',
   'phase.NIGHT': 'Noite',

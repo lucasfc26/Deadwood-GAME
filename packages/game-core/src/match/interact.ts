@@ -3,9 +3,11 @@ import type { ContentKey } from '@deadwood/game-data';
 import type { InteractKind, Interactable, WorldPos } from '@deadwood/shared';
 import { audit, buildingName, credit, cue, dist, giveItem, living, msg, notify, oncePerRound, pay, record } from './core.js';
 import { dropBody, findBody } from './bodies.js';
+import { cellLocked } from './jail.js';
 import { placeOf, progressErrands } from './errands.js';
 import { takeRelic } from './effects/deceit.js';
 import { fail } from './errors.js';
+import { hideoutOf, seatOn } from './places.js';
 import { finishManhunt, freightAt, returnGold, takeSack, vaultIsOpen, wantedActive } from './events.js';
 import { giveEvidence, makeEvidence } from './evidence.js';
 import { bountyClue } from './goals.js';
@@ -59,7 +61,13 @@ export function startInteraction(m: Match, p: Player, cmd: InteractCmd): void {
   p.sitting = false;
   const pending: Interacting = { item, option: cmd.option, startedAt: m.now, endsAt: m.now + item.durationMs };
   if (item.durationMs <= 0) finishInteraction(m, p, pending);
-  else p.interacting = pending;
+  else {
+    p.interacting = pending;
+    if (item.kind === 'pray') {
+      const seat = seatOn(m, p, item);
+      p.rest = seat === 'taken' ? null : seat;
+    }
+  }
 }
 
 export function stepInteraction(m: Match, p: Player): void {
@@ -85,6 +93,7 @@ const papersGone = (m: Match, _p: Player, i: Interactable): ContentKey | null =>
 const CHECKS: Partial<Record<InteractKind, (m: Match, p: Player, i: Interactable) => ContentKey | null>> = {
   door: (m, p, i) => {
     const door = i.refId ? m.doors.get(i.refId) : undefined;
+    if (door && cellLocked(m, door)) return 'error.cell_locked';
     if (door?.kind === 'vault' && !m.openDoors.has(door.id) && !vaultIsOpen(m) && !p.role.tags.includes('lockpick')) return 'error.door_locked';
     if (door && m.openDoors.has(door.id) && doorwayBusy(m, door.id)) return 'error.door_blocked';
     return null;
@@ -95,6 +104,7 @@ const CHECKS: Partial<Record<InteractKind, (m: Match, p: Player, i: Interactable
   gamble: (_m, p) => (p.dollars < 2 ? 'error.broke' : null),
   ring_bell: (m) => (m.bellReadyAt > m.now ? 'error.bell_rests' : null),
   window: (_m, p) => (p.carriedBody ? 'error.hands_full' : null),
+  sit: (m, p, i) => (seatOn(m, p, i) === 'taken' ? 'error.seat_taken' : null),
 };
 
 export function doorwayBusy(m: Match, doorId: string): boolean {
@@ -160,6 +170,7 @@ const HANDLERS: Record<InteractKind, Handler> = {
     p.pos = p.pos.level === 0 ? m.world.nearestFree({ ...s.top, level: 1 }) : m.world.nearestFree({ ...s.bottom, level: 0 });
     if (p.carriedBody) p.carriedBody.pos = { ...p.pos };
     m.losCache.clear();
+    trackPlaces(m, p);
   },
 
   search: (m, p, i, errand) => {
@@ -185,7 +196,9 @@ const HANDLERS: Record<InteractKind, Handler> = {
     tell(m, p, flavour(m, 'search'), 'search');
   },
 
-  sit: (m, p) => {
+  sit: (m, p, i) => {
+    const seat = seatOn(m, p, i);
+    p.rest = seat === 'taken' ? null : seat;
     p.sitting = true;
     p.sitSince = m.now;
   },
@@ -220,7 +233,7 @@ const HANDLERS: Record<InteractKind, Handler> = {
 
   /** The parish knows when the bells tolled for whom: a time of death for those who ask. */
   pray: (m, p, i, errand) => {
-    const dead = m.bodies.filter((b) => b.cause !== 'gallows' && m.byId.get(b.playerId)?.publiclyDead).at(-1);
+    const dead = m.bodies.filter((b) => m.byId.get(b.playerId)?.publiclyDead).at(-1);
     if (!errand && dead && oncePerRound(m, p, i.id)) {
       return giveEvidence(m, p, makeEvidence(m, 'epitaph', p.pos, {
         params: { victim: m.byId.get(dead.playerId)?.name ?? '', cause: msg(`cause.${dead.cause}`), clock: dead.clock },
@@ -350,6 +363,7 @@ const HANDLERS: Record<InteractKind, Handler> = {
     }
     if (discoverStash(m, p, i)) return;
     p.hidden = true;
+    p.rest = hideoutOf(m, p, i);
     p.selfDirty = true;
     tell(m, p, msg('notify.hidden'), 'eye');
   },

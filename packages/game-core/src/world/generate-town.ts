@@ -10,6 +10,7 @@ import {
   buildBarrier, buildCemetery, buildPlaza, buildRailway, chooseSpawns, clutterAlleys, decorateOutside, dressBuildings, fillYards, lightStreets, markOutside,
   paintGround, reserveStreets, scatterNature,
 } from './outdoors.js';
+import { buildCourt } from './court.js';
 import { planTown, type Lot, type Plan } from './plan.js';
 import { transform, transposeTown, type Placement } from './stamp.js';
 import { pruneInteractables, validateTown } from './validate.js';
@@ -26,6 +27,7 @@ export function generateWithReport(seed: string): { map: TownMap; rejected: stri
     try {
       const map = buildTown(seed, new Rng(attempt === 0 ? `town/${seed}` : `town/${seed}#${attempt}`));
       const world = compileWorld(map);
+      map.trial = buildCourt(map, world);
       const pruned = pruneInteractables(map, world);
       errors = validateTown(map, world);
       if (errors.length === 0) return { map, rejected, pruned };
@@ -52,7 +54,8 @@ function buildTown(seed: string, rng: Rng): TownMap {
     terrain: new Uint8Array(width * height).fill(TERRAINS.indexOf('sand')),
     floors: [new Uint8Array(width * height), new Uint8Array(width * height)],
     buildings: [], walls: [], doors: [], windows: [], props: [], interactables: [], lights: [], stairs: [], areas: [], spawns: [],
-    trial: { center: { x: 0, y: 0 }, seats: [], stand: { x: 0, y: 0 } },
+    // The court needs the finished town: see buildCourt.
+    plaza: { x: 0, y: 0 }, trial: { center: { x: 0, y: 0 }, seats: [], stand: { x: 0, y: 0 }, cells: [] },
     lore: { townName: names.town, founded: 0, story: { key: '', params: {} }, mayor: '', newspaper: '' },
   };
   const draft = new Draft(map, rng.fork('outdoors'));
@@ -76,10 +79,10 @@ function buildTown(seed: string, rng: Rng): TownMap {
   buildBarrier(draft, plan);
   const plaza = (plan.lots.find((l) => l.kind === 'plaza') as Lot).rect;
   const graveyard = (plan.lots.find((l) => l.kind === 'cemetery') as Lot).rect;
-  map.trial = buildPlaza(draft, plaza);
-  markOutside(draft, map.trial.center);
+  map.plaza = buildPlaza(draft, plaza);
+  markOutside(draft, map.plaza);
   buildCemetery(draft, graveyard, placed.find((p) => p.building.kind === 'church')?.building.rect ?? null);
-  map.spawns = chooseSpawns(draft, plaza, map.trial.center);
+  map.spawns = chooseSpawns(draft, plaza, map.plaza);
   buildRailway(draft, plan);
   lightStreets(draft, plan);
   dressBuildings(draft, placed);
@@ -147,8 +150,8 @@ function stampBuilding(map: TownMap, bp: Blueprint, at: Placement, id: string, l
     const bottom = t.point(bp.stairs.bottom);
     const top = t.point(bp.stairs.top);
     map.stairs.push({ id: stairsId, buildingId: id, bottom, top });
-    use({ kind: 'stairs', ...bottom, level: 0, radius: 1.3, refId: stairsId, durationMs: 600 });
-    use({ kind: 'stairs', ...top, level: 1, radius: 1.3, refId: stairsId, durationMs: 600 });
+    use({ kind: 'stairs', ...bottom, level: 0, radius: 1.3, refId: stairsId, durationMs: 0 });
+    use({ kind: 'stairs', ...top, level: 1, radius: 1.3, refId: stairsId, durationMs: 0 });
   }
   return building;
 }

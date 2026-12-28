@@ -138,12 +138,13 @@ function hotel(rng: Rng): Blueprint {
 }
 
 function sheriffOffice(rng: Rng): Blueprint {
-  const w = rng.int(9, 11);
-  const d = rng.int(8, 9);
+  // The hall doubles as the court, so it must hold the whole town.
+  const w = rng.int(11, 12);
+  const d = 10;
   const bp = new Blueprint(w, d, 1, rng);
   if (rng.chance(0.55)) {
     // Cells along the back wall, in full view of the desk.
-    const iw = rng.int(3, 4);
+    const iw = 3;
     const cellsWide = Math.min(w - iw - 1, rng.int(4, 6));
     const cells = strip(bp, 0, 0, 3, 0, cellsWide, cellsWide >= 6 ? [['cells', 2], ['cells', 2], ['cells', 2]] : [['cells', 2], ['cells', 2]]);
     const archive = bp.room('archive', 'planks_dark', 0, cellsWide, 0, w - cellsWide, 3);
@@ -156,7 +157,7 @@ function sheriffOffice(rng: Rng): Blueprint {
     bp.exit(main, 'F', 'main', 'wood', (w - iw) / 2);
   } else {
     // A jail wing along one side, offices at the back.
-    const top = rng.int(4, 5);
+    const top = 5;
     const north = strip(bp, 0, 0, 3, 3, w - 3, [['archive', 3], ['interrogation', 3]]);
     const cells = [bp.room('cells', 'stone', 0, 0, 0, 3, top), bp.room('cells', 'stone', 0, 0, top, 3, d - top)];
     const main = bp.room('sheriff_room', 'planks', 0, 3, 3, w - 3, d - 3);

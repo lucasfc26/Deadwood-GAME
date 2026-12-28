@@ -1,16 +1,13 @@
 import { SIM, facingFromVector } from '@deadwood/shared';
+import { walk } from '../world/stairs.js';
 import type { Match, Player } from './state.js';
 import { leaveFootprint, trackPlaces } from './traces.js';
 
 const OPEN = (): boolean => true;
 
-/** Speed rule shared with the client's prediction: running needs free hands and free wrists. */
-export const canRun = (m: Match, p: Player): boolean => p.detainedUntil <= m.now && !p.casting && !p.carriedBody;
-
 export function stepMovement(m: Match, p: Player): void {
   p.moving = false;
-  p.running = false;
-  const { dx, dy, run } = p.input;
+  const { dx, dy } = p.input;
   const len = Math.hypot(dx, dy);
   if (len < 0.05 || p.frozen || p.left) return;
   if (!p.alive) {
@@ -22,14 +19,13 @@ export function stepMovement(m: Match, p: Player): void {
   }
   const k = len > 1 ? 1 / len : 1;
   const dir = { x: dx * k, y: dy * k };
-  const running = run && (!p.alive || canRun(m, p));
-  const next = m.world.move(p.pos, dir, running ? SIM.RUN_SPEED : SIM.WALK_SPEED, SIM.TICK_MS, p.alive ? m.doorOpen : OPEN);
+  const next = walk(m.world, p.pos, dir, SIM.WALK_SPEED, SIM.TICK_MS, p.alive ? m.doorOpen : OPEN);
   p.facing = facingFromVector(dx, dy);
   const moved = Math.hypot(next.x - p.pos.x, next.y - p.pos.y) > 0.005;
+  if (next.level !== p.pos.level) m.losCache.clear();
   p.pos = next;
   if (!moved) return;
   p.moving = true;
-  p.running = running;
   if (!p.alive) return;
   if (p.hidden) {
     p.hidden = false;

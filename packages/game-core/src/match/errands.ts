@@ -111,10 +111,14 @@ const stepText = (e: Errand): ReturnType<typeof msg> => {
   const step = e.steps[Math.min(e.progress, e.steps.length - 1)] as Errand['steps'][number];
   return msg('errand.at', { verb: msg(`interact.${step.item.kind}`), place: step.placeName });
 };
+const whereNext = (e: Errand): Pick<ObjectiveState, 'at'> => {
+  const item = e.done ? undefined : e.steps[e.progress]?.item;
+  return item ? { at: { itemId: item.id, x: item.x, y: item.y, level: item.level, buildingId: item.buildingId } } : {};
+};
 export function errandObjectives(p: Player): ObjectiveState[] {
   return [p.errand, p.extraErrand].filter((e): e is Errand => e !== null).map((e) => ({
     id: `errand_${e.def.id}`, kind: 'errand' as const, text: msg('errand.step', { title: e.title, step: stepText(e) }),
-    progress: e.progress, goal: e.steps.length, done: e.done,
+    progress: e.progress, goal: e.steps.length, done: e.done, ...whereNext(e),
   }));
 }
 export const placeOf = (m: Match, item: Interactable): string =>

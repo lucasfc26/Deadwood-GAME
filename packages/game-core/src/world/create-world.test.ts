@@ -23,7 +23,7 @@ function bench(style: 'wood' | 'batwing' = 'wood'): World {
     windows: [{ id: 'window', x: 6, y: 5, level: 0, side: 'W', buildingId: 'b' }],
     interactables: [], stairs: [], areas: [], spawns: [],
     lights: [{ id: 'l', x: 5, y: 1.5, level: 0, z: 2, radius: 5, color: 0, flicker: 0, buildingId: 'b' }],
-    trial: { center: { x: 1, y: 1 }, seats: [], stand: { x: 1, y: 1 } },
+    plaza: { x: 1, y: 1 }, trial: { center: { x: 1, y: 1 }, seats: [], stand: { x: 1, y: 1 }, cells: [] },
     lore: { townName: '', founded: 0, story: { key: '', params: {} }, mayor: '', newspaper: '' },
   };
   return createWorld(map);
@@ -110,7 +110,7 @@ describe('move', { timeout: 30_000 }, () => {
         let angle = rng.range(0, Math.PI * 2);
         for (let i = 0; i < 160; i++) {
           if (rng.chance(0.12)) angle = rng.chance(0.4) ? (rng.int(0, 7) * Math.PI) / 4 : rng.range(0, Math.PI * 2);
-          const q = world.move(p, { x: Math.cos(angle), y: Math.sin(angle) }, SIM.RUN_SPEED, rng.pick([16, 50, 50, 120]), open);
+          const q = world.move(p, { x: Math.cos(angle), y: Math.sin(angle) }, SIM.WALK_SPEED, rng.pick([16, 50, 50, 120]), open);
           expect(overlap(map, q, open), `${seed} walk ${w} step ${i} at ${q.x},${q.y}`).toBeLessThan(1e-4);
           expect(world.isFree(q, open)).toBe(true);
           p = q;
@@ -130,7 +130,7 @@ describe('move', { timeout: 30_000 }, () => {
       if (!inside(p) || b.kind === 'bank' || b.kind === 'hotel' || b.kind === 'warehouse' || b.kind === 'residence') continue; // open-plan rooms
       for (let i = 0; i < 800; i++) {
         const a = rng.range(0, Math.PI * 2);
-        for (let k = 0; k < 3; k++) p = world.move(p, { x: Math.cos(a), y: Math.sin(a) }, SIM.RUN_SPEED, 50, CLOSED);
+        for (let k = 0; k < 3; k++) p = world.move(p, { x: Math.cos(a), y: Math.sin(a) }, SIM.WALK_SPEED, 50, CLOSED);
         expect(inside(p), `${b.id} ${room.kind}`).toBe(true);
       }
     }
@@ -232,7 +232,7 @@ describe('findPath', { timeout: 30_000 }, () => {
       for (let i = 0; i < 600 && Math.hypot(next.x - p.x, next.y - p.y) > 0.05; i++) {
         const d = { x: next.x - p.x, y: next.y - p.y };
         const left = Math.hypot(d.x, d.y);
-        p = world.move(p, d, Math.min(SIM.RUN_SPEED, left * 20) / Math.min(1, left), 50, OPEN);
+        p = world.move(p, d, Math.min(SIM.WALK_SPEED, left * 20) / Math.min(1, left), 50, OPEN);
       }
     }
     return p;
@@ -242,7 +242,7 @@ describe('findPath', { timeout: 30_000 }, () => {
     for (const seed of ['path-1', 'path-2']) {
       const map = generateTown(seed);
       const world = createWorld(map);
-      const plaza = at(map.trial.center.x, map.trial.center.y);
+      const plaza = at(map.plaza.x, map.plaza.y);
       for (const b of map.buildings) {
         for (const r of b.rooms) {
           const goal = world.nearestFree(at(r.x + r.w / 2, r.y + r.h / 2, r.level));
@@ -263,7 +263,7 @@ describe('findPath', { timeout: 30_000 }, () => {
   it('returns null outside the barrier and snaps to the nearest free spot', () => {
     const map = generateTown('edge');
     const world = createWorld(map);
-    expect(world.findPath({ ...map.trial.center, level: 0 }, at(0.5, 0.5))).toBeNull();
+    expect(world.findPath({ ...map.plaza, level: 0 }, at(0.5, 0.5))).toBeNull();
     const inWall = at(map.walls[0]!.x, map.walls[0]!.y);
     expect(world.isFree(inWall, OPEN)).toBe(false);
     expect(world.isFree(world.nearestFree(inWall), OPEN)).toBe(true);

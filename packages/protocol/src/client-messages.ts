@@ -15,7 +15,6 @@ export const MoveInput = z.object({
   /** World-space direction, length <= 1 (normalised by the server). */
   dx: z.number().min(-1).max(1),
   dy: z.number().min(-1).max(1),
-  run: z.boolean(),
 });
 export type MoveInput = z.infer<typeof MoveInput>;
 
@@ -102,6 +101,8 @@ export const RoomSettingsCmd = z.object({ nonce, settings: MatchSettingsSchema }
 export type RoomSettingsCmd = z.infer<typeof RoomSettingsCmd>;
 export const RoomTargetCmd = z.object({ nonce, playerId: id });
 export type RoomTargetCmd = z.infer<typeof RoomTargetCmd>;
+export const AddBotsCmd = z.object({ nonce, count: z.number().int().min(1).max(11) });
+export type AddBotsCmd = z.infer<typeof AddBotsCmd>;
 export const ReadyCmd = z.object({ nonce, ready: z.boolean() });
 export type ReadyCmd = z.infer<typeof ReadyCmd>;
 export const AppearanceCmd = z.object({ nonce, appearance: AppearanceSchema });
@@ -130,6 +131,8 @@ export const CLIENT_EVENTS = {
   'room:appearance': AppearanceCmd,
   'room:settings': RoomSettingsCmd,
   'room:kick': RoomTargetCmd,
+  /** Host only, in the lobby: as many bots as fit, up to `count`. They leave with room:kick. */
+  'room:add_bots': AddBotsCmd,
   'room:transfer': RoomTargetCmd,
   'room:start': EmptyCmd,
   'room:close': EmptyCmd,
