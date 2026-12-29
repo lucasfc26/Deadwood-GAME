@@ -1,7 +1,7 @@
 import { SIM } from '@deadwood/shared';
 import { describe, expect, it } from 'vitest';
 import { createWorld, generateTown } from '../world/index.js';
-import { matchWith, place, touch } from './testing/fixture.js';
+import { finishJob, matchWith, place, touch } from './testing/fixture.js';
 import type { Player } from './state.js';
 import { standingSpot } from './interact.js';
 
@@ -105,8 +105,10 @@ describe('errands', () => {
       expect(at).toEqual({ itemId: item.id, x: item.x, y: item.y, level: item.level, buildingId: item.buildingId });
       goTo(p, item.id);
       p.dollars = 20;
+      p.errands = p.errands.slice(0, 1);
       expect(touch(t, p, item.id).ok).toBe(true);
-      t.run(item.durationMs + 100);
+      expect(t.engine.startPayload(p.id).self.task).toMatchObject({ itemId: item.id });
+      expect(finishJob(t, p, item.id).ok).toBe(true);
     }
     expect(errand()).toMatchObject({ done: true });
     expect(errand().at).toBeUndefined();

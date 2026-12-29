@@ -1,7 +1,7 @@
 import type { MatchSettings, RoleId } from '@deadwood/shared';
 import { describe, expect, it } from 'vitest';
 import type { Player } from './state.js';
-import { accuse, matchWith, midnight, place, scatter, touch, use, vote, type TestMatch } from './testing/fixture.js';
+import { accuse, matchWith, meet, midnight, place, scatter, touch, use, vote, type TestMatch } from './testing/fixture.js';
 import { kill } from './bodies.js';
 
 const play = (roles: RoleId[], settings?: (s: MatchSettings) => void): TestMatch => {
@@ -85,16 +85,16 @@ describe('victory', () => {
     const t = matchWith(['sheriff', 'doctor', 'hunter', 'bandit', 'forger', 'con_artist']);
     const con = t.p[5]!;
     con.goal.targetId = t.p[2]!.id;
-    t.until('DISCUSSION');
-    t.run(3500);
+    t.m.settings.voting.absoluteMajority = true;
+    meet(t);
     accuse(t, con, t.p[2]!.id);
     t.until('VOTING');
     vote(t, con, t.p[2]!.id);
     vote(t, t.p[0]!, t.p[2]!.id);
     t.until('RESOLUTION');
     expect(con.goal).toMatchObject({ progress: 1, done: false });
-    t.until('DISCUSSION');
-    t.run(3500);
+    t.until('DAY');
+    meet(t);
     accuse(t, con, t.p[2]!.id);
     t.until('VOTING');
     vote(t, t.p[0]!, t.p[2]!.id);
@@ -109,8 +109,7 @@ describe('victory', () => {
     const [, , , bandit, , gun, bounty] = t.p as Player[];
     gun!.goal.targetId = bandit!.id;
     bounty!.goal.targetId = bandit!.id;
-    t.until('DISCUSSION');
-    t.run(3500);
+    meet(t);
     accuse(t, gun!, bandit!.id);
     t.until('VOTING');
     for (const i of [0, 1, 2, 5, 7]) vote(t, t.p[i]!, bandit!.id);
@@ -161,15 +160,14 @@ describe('leaving', () => {
   });
 
   it('leaving in the middle of one\'s own trial moves it along', () => {
-    const t = matchWith(['sheriff', 'doctor', 'hunter', 'bandit', 'forger', 'survivor'], { settings: (s) => void (s.rules.reconnectSeconds = 15) });
-    t.until('DAWN');
+    const t = matchWith(['sheriff', 'doctor', 'hunter', 'bandit', 'forger', 'survivor'], { settings: (s) => void (s.rules.reconnectSeconds = 20) });
+    t.until('DAY');
     t.engine.setConnected(t.p[3]!.id, false);
-    t.until('DISCUSSION');
-    t.run(3500);
+    meet(t);
     accuse(t, t.p[0]!, t.p[3]!.id);
     t.until('DAY');
     expect(t.p[3]!.left).toBe(true);
-    expect(t.m.round).toBe(2);
+    expect(t.m.trial).toBeNull();
   });
 });
 
@@ -178,9 +176,9 @@ describe('neutral help', () => {
     const t = matchWith(['sheriff', 'doctor', 'hunter', 'bandit', 'forger', 'survivor']);
     const p = t.p[0]!;
     t.until('NIGHT');
-    p.poison = { by: t.p[3]!.id, dawns: 1, felt: true };
+    p.poison = { by: t.p[3]!.id, diesAt: t.m.now + 3000 };
     p.items.set('antidote', 1);
-    t.until('DAWN');
+    t.run(5000);
     expect(p).toMatchObject({ alive: true, poison: null });
     t.until('DAY');
     p.items.set('gold', 1);

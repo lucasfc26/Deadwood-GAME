@@ -2,7 +2,7 @@
  * Seams inside game-core. world/ is owned by the World team, match/ by the Rules team. Both are pure TypeScript:
  * no Node or DOM APIs, no Date.now(), no Math.random().
  */
-import type { AbilityCmd, AccuseCmd, Ack, AimInput, ChatCmd, GameResult, GameStart, InteractCmd, MoveInput, PhaseInfo, ServerEvent, ServerEvents, Snapshot, VoteCmd } from '@deadwood/protocol';
+import type { AbilityCmd, AccuseCmd, Ack, AimInput, ChatCmd, GameResult, GameStart, InteractCmd, MoveInput, PhaseInfo, ReportCmd, SabotageCmd, ServerEvent, ServerEvents, Snapshot, VoteCmd } from '@deadwood/protocol';
 import type { Appearance, Area, Level, MatchSettings, Msg, PlayerId, TownMap, Vec2, WorldPos } from '@deadwood/shared';
 
 // ------------------------------------------------------------------ world (world/index.ts)
@@ -110,6 +110,8 @@ export type MatchCommand =
   | { type: 'interact'; data: InteractCmd }
   | { type: 'ability'; data: AbilityCmd }
   | { type: 'accuse'; data: AccuseCmd }
+  | { type: 'report'; data: ReportCmd }
+  | { type: 'sabotage'; data: SabotageCmd }
   | { type: 'rest'; data: { nonce: string } }
   | { type: 'reload'; data: { nonce: string } }
   | { type: 'vote'; data: VoteCmd }

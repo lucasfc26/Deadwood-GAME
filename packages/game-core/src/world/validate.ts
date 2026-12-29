@@ -2,7 +2,7 @@
  * Proof that a town is playable, run on the real collision world with a real player circle. The generator re-rolls a
  * layout that fails; tests assert that the final result always passes.
  */
-import { INTERACT_KINDS, sizeOfSeed, type Interactable, type InteractKind, type TownMap, type Vec2, type WorldPos } from '@deadwood/shared';
+import { TOWN_INTERACT_KINDS, sizeOfSeed, type Interactable, type InteractKind, type TownMap, type Vec2, type WorldPos } from '@deadwood/shared';
 import { MIN_CELL_SPOTS, SEATS } from './court.js';
 import { HOMES } from './plan.js';
 import { compileWorld, type CompiledWorld } from './create-world.js';
@@ -11,7 +11,7 @@ const CLOSED = () => false;
 const REQUIRED = ['saloon', 'sheriff_office', 'bank', 'hotel', 'clinic', 'church', 'warehouse', 'blacksmith', 'station'] as const;
 
 /** Interactions a town can spare: many of each exist, so losing one behind a bed or a woodpile harms nobody. */
-const OPTIONAL: readonly InteractKind[] = ['window', 'search', 'hide', 'sit', 'work'];
+const OPTIONAL: readonly InteractKind[] = ['window', 'search', 'hide', 'sit', 'work', 'water'];
 
 /**
  * Can a player stand somewhere within reach? Doors and windows sit on the wall itself, so sight to them is
@@ -55,7 +55,7 @@ export function validateTown(map: TownMap, world: CompiledWorld = compileWorld(m
     const sides: Vec2[] = d.side === 'N' ? [{ x: d.x + 0.5, y: d.y - 0.5 }, { x: d.x + 0.5, y: d.y + 0.5 }] : [{ x: d.x - 0.5, y: d.y + 0.5 }, { x: d.x + 0.5, y: d.y + 0.5 }];
     for (const s of sides) need(reachable({ ...s, level: d.level }), `door ${d.id} is blocked at ${s.x},${s.y}`);
   }
-  for (const kind of INTERACT_KINDS) need(map.interactables.some((it) => it.kind === kind), `nothing to ${kind}`);
+  for (const kind of TOWN_INTERACT_KINDS) need(map.interactables.some((it) => it.kind === kind), `nothing to ${kind}`);
   for (const it of map.interactables) {
     need(usable(it, world, plaza), `${it.kind} ${it.id} (${it.refId}) of ${it.buildingId} is out of reach`);
   }

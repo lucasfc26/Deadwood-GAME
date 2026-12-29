@@ -37,6 +37,8 @@ export class CommandsService {
         const target = text === undefined ? data.target : { ...data.target, text };
         return rooms.matchOf(userId).command(userId, { type: 'ability', data: { ...data, target } });
       },
+      'body:report': ({ userId }, data) => rooms.matchOf(userId).command(userId, { type: 'report', data }),
+      'sabotage:start': ({ userId }, data) => rooms.matchOf(userId).command(userId, { type: 'sabotage', data }),
       'evidence:share': ({ userId }, data) => rooms.matchOf(userId).command(userId, { type: 'share_evidence', data }),
       'trial:accuse': ({ userId }, data) => rooms.matchOf(userId).command(userId, { type: 'accuse', data }),
       'trial:rest': ({ userId }, data) => rooms.matchOf(userId).command(userId, { type: 'rest', data }),

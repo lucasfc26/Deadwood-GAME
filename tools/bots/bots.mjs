@@ -60,7 +60,7 @@ if (['bang', 'rescue'].includes(args.mode)) {
 const COUNT = Math.min(12, Math.max(1, Number(args.count ?? (args.create ? 12 : 5))));
 const HUMANS = Number(args.humans);
 const GAMES = Number(args.games);
-const FAST_DURATIONS = { preparation: 5, day: 28, night: 28, dawn: 5, discussion: 12, defense: 5, voting: 10, resolution: 5 };
+const FAST_DURATIONS = { preparation: 5, day: 28, night: 28, discussion: 12, defense: 5, voting: 10, resolution: 5 };
 
 const NAMES = ['Zeca', 'Dita', 'Tião', 'Rosa', 'Chico', 'Nena', 'Juca', 'Lola', 'Bento', 'Cida', 'Nico', 'Vera'];
 const TALK = {
@@ -304,13 +304,16 @@ class Bot {
 
   // ------------------------------------------------------------ mind: about 3 Hz
 
+  asked = new Map();
   think(at) {
     const { phase } = this.phase;
     if (!this.self.alive) return this.wander(0.02);
     if (phase === 'DISCUSSION' || phase === 'VOTING') return this.thinkTrial(at);
     if (at < this.busyUntil || this.snap.you.busyUntil > this.snap.t) return;
-    if (phase === 'NIGHT') return this.useAbilities(at) || this.hunt() || this.lookAtBodies(at) || this.wander(0.05);
-    if (phase === 'DAY') return this.lookAtBodies(at) || this.doErrand(at) || this.useAbilities(at) || this.wander(0.1);
+    if (phase !== 'DAY' && phase !== 'NIGHT') return;
+    if (this.helpTown(at) || this.lookAtBodies(at)) return;
+    if (!this.self.task && chance(0.15)) this.useAbilities(at);
+    return this.doErrand(at) || this.hunt() || this.wander(0.1);
   }
 
   chat(channel, lines, params = {}) {
@@ -324,40 +327,65 @@ class Bot {
     return this.players.filter((p) => p.alive && p.id !== this.id);
   }
 
-  /** The objective says "verb at place"; which object that is has to be found out, as a person would. */
+  /** A mission: walk to its next object, open the job and hand it in no sooner than the server allows. */
   doErrand(at) {
-    const errand = this.self.objectives.find((o) => o.kind === 'errand' && !o.done);
-    const step = errand?.text.params?.step?.params;
-    const kind = step?.verb?.key?.split('.').at(-1);
-    if (!kind) return false;
-    const key = `${errand.id}:${errand.progress}`;
-    if (this.goal?.key === key && this.path) return true;
-    const { map } = this.town;
-    const places = [...map.buildings.filter((b) => b.name === step.place).map((b) => ({ ...b.rect, buildingId: b.id })), ...map.areas.filter((a) => a.name === step.place)];
-    const candidates = map.interactables.filter((i) => i.kind === kind && !this.tried.has(`${key}:${i.id}`) && places.some((p) => (
-      p.buildingId ? i.buildingId === p.buildingId : i.x >= p.x && i.x < p.x + p.w && i.y >= p.y && i.y < p.y + p.h)));
-    const me = this.snap.you;
-    const near = candidates.find((i) => i.level === me.level && distance(i, me) <= i.radius * 0.9);
-    if (near) {
-      this.tried.add(`${key}:${near.id}`);
-      this.path = null;
+    const { task } = this.self;
+    if (task) {
       this.steer(0, 0);
-      this.busyUntil = at + near.durationMs + 500;
-      void this.send('player:interact', { targetId: near.id });
+      if (this.snap.t < task.readyAt + 300) return true;
+      this.busyUntil = at + 700;
+      void this.send('player:interact', { targetId: task.itemId, option: 'done' });
       return true;
     }
-    const next = candidates.sort((a, b) => distance(a, me) - distance(b, me))[0];
+    const me = this.snap.you;
+    const open = this.self.objectives.filter((o) => o.kind === 'errand' && !o.done && o.at && !this.tried.has(`${o.id}:${o.progress}`));
+    const next = open.sort((a, b) => distance(a.at, me) - distance(b.at, me))[0];
     if (!next) return false;
-    if (this.goTo(next, { key })) return true;
-    this.tried.add(`${key}:${next.id}`);
+    return this.useThing(this.town.map.interactables.find((i) => i.id === next.at.itemId), `${next.id}:${next.progress}`, at);
+  }
+  /** Goes to an object and uses it once it is within reach. */
+  useThing(item, key, at) {
+    if (!item) return false;
+    const me = this.snap.you;
+    if (item.level === me.level && distance(item, me) <= item.radius * 0.9) {
+      this.path = null;
+      this.steer(0, 0);
+      this.busyUntil = at + item.durationMs + 700;
+      this.asked.set(key, (this.asked.get(key) ?? 0) + 1);
+      // Out of line of sight, taken by somebody else: after a few times, something else.
+      if (this.asked.get(key) > 4) this.tried.add(key);
+      void this.send('player:interact', { targetId: item.id });
+      return true;
+    }
+    if (this.goal?.key === key && this.path) return true;
+    if (this.goTo(item, { key })) return true;
+    this.tried.add(key);
     return false;
+  }
+  /** Runs indoors, fetches water, holds the valve: whatever keeps the town standing. */
+  helpTown(at) {
+    const { crisis } = this.phase;
+    if (!crisis) return false;
+    const me = this.snap.you;
+    const { map, world } = this.town;
+    const nearest = (list) => [...list].sort((a, b) => distance(a, me) - distance(b, me))[0];
+    if (crisis.kind === 'storm') {
+      if (world.isIndoors(me)) { this.steer(0, 0); return true; }
+      if (this.goal?.key === crisis.id && this.path) return true;
+      const b = nearest(map.buildings.map((x) => ({ x: x.rect.x + x.rect.w / 2, y: x.rect.y + x.rect.h / 2, level: 0 })));
+      return this.goTo(b, { key: crisis.id });
+    }
+    if (crisis.kind === 'fire' && me.carrying !== 'bucket') return this.useThing(nearest(map.interactables.filter((i) => i.kind === 'water')), `${crisis.id}:water`, at);
+    const site = nearest(crisis.sites.filter((x) => x.done < x.need && x.held === 0).map((x) => x.item));
+    if (crisis.kind === 'leak' && crisis.sites.some((x) => x.held > 0 && distance(x.item, me) < x.item.radius)) { this.steer(0, 0); return true; }
+    return this.useThing(site, `${crisis.id}:${site?.id}`, at);
   }
 
   /** Reads the abilities from the catalogue, so new roles are played without touching this file. */
   useAbilities(at) {
     for (const state of this.self.abilities) {
       const def = ABILITIES_BY_ID.get(state.abilityId);
-      if (!def || state.blocked || state.readyAt > this.snap.t || state.usesLeftPhase === 0 || state.usesLeftMatch === 0) continue;
+      if (!def || state.blocked || state.readyAt > this.snap.t || state.usesLeftMatch === 0) continue;
       if (!chance(this.hostile(def) ? 0.8 : 0.12)) continue;
       const target = this.targetFor(def);
       if (!target) continue;
@@ -415,7 +443,7 @@ class Bot {
   hunt() {
     const armed = this.self.abilities.some((s) => {
       const def = ABILITIES_BY_ID.get(s.abilityId);
-      return def && this.hostile(def) && !s.blocked && s.usesLeftPhase !== 0 && s.usesLeftMatch !== 0;
+      return def && this.hostile(def) && !s.blocked && s.readyAt <= this.snap.t && s.usesLeftMatch !== 0;
     });
     if (!armed) return false;
     const prey = this.seen().find((a) => !this.isAlly(a.id));
@@ -423,7 +451,7 @@ class Bot {
     this.goTo(prey, { key: 'hunt' });
     return true;
   }
-  /** A body becomes news when somebody comes close enough to recognise it. */
+  /** Whoever finds a body calls the town together. */
   lookAtBodies(at) {
     const me = this.snap.you;
     const body = this.snap.bodies.find((b) => b.level === me.level && !this.tried.has(b.id));
@@ -433,6 +461,7 @@ class Bot {
       this.path = null;
       this.steer(0, 0);
       this.busyUntil = at + 1200;
+      void this.send('body:report', { bodyId: body.id });
       return true;
     }
     if (this.goal?.key === body.id && this.path) return true;

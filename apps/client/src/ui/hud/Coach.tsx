@@ -1,16 +1,12 @@
-import type { ObjectiveState } from '@deadwood/protocol';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { GuideMark } from '../../contracts';
 import { t, tm } from '../../i18n';
 import { useMatch, useSettings } from '../../state';
-import { Icon, useServerNow } from '../kit';
+import { Icon, useServerNow, useSignal } from '../kit';
 import { useServices } from '../services';
 import { blockedReason, useAbilitySlots } from './AbilityBar';
 import { advise } from './advice';
-
-const pointed = (o: ObjectiveState): boolean => o.kind === 'errand' && !o.done && o.at !== undefined;
-/** The errand the yellow arrow leads to. */
-export const useErrand = (): ObjectiveState | undefined => useMatch((s) => s.self?.objectives.find(pointed));
+import { useErrand, useGoal } from './goal';
 
 /** The plaque under the clock: what to do now and how. It can be turned off in the settings. */
 export function Coach() {
@@ -23,7 +19,12 @@ export function Coach() {
   const trial = useMatch((s) => s.trial);
   const aiming = useMatch((s) => s.targeting !== null);
   const ready = useMatch((s) => s.revealSeen && s.loading === null);
-  const errand = useErrand();
+  const crisis = useMatch((s) => s.phase?.crisis ?? null);
+  const place = useMatch((s) => s.place?.id);
+  const body = useSignal(game.nearBody);
+  const carrying = useSignal(game.carrying);
+  const goal = useGoal();
+  const errand = useErrand(goal);
   const atErrand = useMatch((s) => s.hover !== null && s.hover.inRange && s.hover.id === errand?.at?.itemId);
   const slots = useAbilitySlots();
   const now = useServerNow(500);
@@ -43,7 +44,8 @@ export function Coach() {
   const free = slots.findIndex((s) => blockedReason(s, now) === null);
   const has = (id: string) => self.statuses.some((s) => s.id === id);
   const advice = advise({
-    phase, alive: self.alive, jailed, faction: self.faction, you, walked, hidden: has('hidden'), detained: has('detained'), aiming, errand, via, atErrand, trial,
+    phase, crisis: crisis && { kind: crisis.kind, warning: now < crisis.strikesAt }, indoors: game.town.value?.map.areas.some((a) => a.id === place && a.buildingId !== null) ?? false, bucket: carrying === 'bucket', task: self.task !== null,
+    body: body !== null, trapped: has('trapped'), alive: self.alive, jailed, faction: self.faction, you, walked, hidden: has('hidden'), detained: has('detained'), aiming, errand, via, atErrand, trial,
     ability: free >= 0 ? { nameKey: slots[free]!.def.nameKey, key: free + 1 } : null,
   });
   if (!advice) return null;
@@ -57,8 +59,8 @@ export function Coach() {
 /** Yellow arrow over the thing to use, or at the edge of the view, turned towards it. Moves without React. */
 export function GuideArrow() {
   const { game } = useServices();
-  const errand = useErrand();
-  const raised = useMatch((s) => s.hover !== null && s.hover.id === errand?.at?.itemId);
+  const goal = useGoal();
+  const raised = useMatch((s) => s.hover !== null && s.hover.id === goal);
   const root = useRef<HTMLDivElement>(null);
   const label = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {

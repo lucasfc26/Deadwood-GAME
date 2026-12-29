@@ -32,7 +32,7 @@ export function Toasts() {
     <div className="toasts" role="log" aria-live="polite" aria-label={t('hud.news')}>
       {live.map((n) => n.private ? (
         <article key={n.id} className={`telegram tone-${n.tone}`}>
-          <header><Icon name={n.icon ?? 'scroll'} /><b>{t('hud.private')}</b><IconButton icon="close" label={t('common.dismiss')} tip="left" sound="ui_close" onClick={() => setLive((l) => l.filter((x) => x.id !== n.id))} /></header>
+          <header><Icon name={n.icon ?? 'scroll'} /><b>{t('hud.private')}{n.clock ? <time> · {n.clock}</time> : null}</b><IconButton icon="close" label={t('common.dismiss')} tip="left" sound="ui_close" onClick={() => setLive((l) => l.filter((x) => x.id !== n.id))} /></header>
           <p>{tm(n.text)}</p>
         </article>
       ) : (

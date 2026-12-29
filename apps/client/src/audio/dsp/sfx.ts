@@ -428,6 +428,75 @@ export const SFX: Record<SfxId, SfxDef> = {
       return mix(out, grains(r, n, 0.5, 26, 500, 3000, 0.012, (x) => 1 - x), r, 0.01, 0.25);
     },
   }),
+  // Jaws of iron: the trigger, the snap, and the spring left singing.
+  trap: world({
+    lufs: -20, takes: 3, near: 4, far: 30, priority: 3, duck: [-4, 0.6],
+    render: (r, n) => {
+      const out = seconds(1.1, r);
+      mix(out, latch(r, n, 0.6), r, 0);
+      const at = n.range(0.05, 0.07);
+      mix(out, noiseHit(r, n, { length: 0.12, decay: 0.01, lo: 900, hi: 8000, gain: 1.4 }), r, at);
+      mix(out, thump(r, 0.3, 210, 95, 0.015, 0.05, 0.8), r, at);
+      mix(out, partials(seconds(0.9, r), r, [410, 677, 1130, 1720, 2630].map((hz, i) => ({ hz: hz * n.range(0.98, 1.02), amp: 0.24 / (1 + i * 0.35), decay: 0.22 / (1 + i * 0.4) }))), r, at);
+      return out;
+    },
+  }),
+  splash: world({
+    lufs: -23, takes: 4, near: 3, far: 26,
+    render: (r, n) => {
+      const out = seconds(1.2, r);
+      mix(out, noiseHit(r, n, { length: 0.5, decay: 0.11, attack: 0.012, lo: 300, hi: 4200, gain: 1 }), r, 0);
+      mix(out, thump(r, 0.2, 170, 80, 0.02, 0.05, 0.35), r, 0);
+      // Drops: short sines that rise as each bubble closes.
+      for (let i = 0; i < 16; i++) {
+        const drop = seconds(0.05, r);
+        const f = n.range(500, 1700);
+        let ph = 0;
+        for (let k = 0; k < drop.length; k++) {
+          const x = k / drop.length;
+          ph += (f * (1 + 0.8 * x)) / r;
+          drop[k] = Math.sin(TAU * ph) * Math.sin(Math.PI * x) * (1 - x);
+        }
+        mix(out, drop, r, 0.05 + n.uni() ** 1.6 * 0.9, n.range(0.06, 0.22));
+      }
+      return out;
+    },
+  }),
+  explosion: world({
+    lufs: -15, takes: 2, poly: 1, near: 40, far: 260, wet: 0.5, priority: 3, duck: [-12, 4],
+    render: (r, n) => {
+      const out = seconds(5, r);
+      mix(out, thump(r, 1.6, 120, 28, 0.06, 0.45, 1.6), r, 0.01);
+      const lp = new Biquad(r, 'lp', 5000, 0.7);
+      const roll = new Drift(n, r * 0.12);
+      for (let i = 0; i < out.length; i++) {
+        const t = i / r;
+        if ((i & 63) === 0) lp.set('lp', 110 + 5200 * Math.exp(-t / 0.18), 0.7);
+        out[i]! += lp.tick(n.bi()) * smooth(t / 0.004) * (Math.exp(-t / 0.22) + 0.5 * Math.exp(-t / 1.1) * (0.4 + roll.tick()));
+      }
+      // Planks coming back down.
+      for (let i = 0; i < 14; i++) mix(out, block(r, n.range(160, 420), n.range(0.02, 0.05), n.range(0.1, 0.35)), r, 0.7 + n.uni() * 2.4);
+      return out;
+    },
+  }),
+  // The fire bell: somebody hammering on an iron triangle.
+  alarm: ui({
+    lufs: -19, takes: 2, poly: 1, priority: 3, wet: 0.35, duck: [-7, 2],
+    render: (r, n) => {
+      const out = seconds(2.6, r);
+      for (let i = 0; i < 11; i++) {
+        const at = i * 0.135 + n.range(0, 0.012);
+        const g = i % 2 ? 0.75 : 1;
+        mix(out, partials(seconds(1, r), r, [[1180, 0.5, 0.2], [2710, 0.32, 0.14], [4390, 0.2, 0.08], [6120, 0.1, 0.05]].map(([hz, amp, decay]) => ({ hz: hz! * (i % 2 ? 1.02 : 1), amp: amp! * g, decay: decay! }))), r, at);
+        mix(out, noiseHit(r, n, { length: 0.02, decay: 0.002, lo: 2500, hi: 9000, gain: 0.35 * g }), r, at);
+      }
+      return out;
+    },
+  }),
+  task_done: ui({
+    lufs: -24, takes: 2,
+    render: (r, n, k) => phrase(r, 1.1, k, [[0, 'banjo', 67, 0.6], [0.09, 'banjo', 71, 0.6], [0.18, 'banjo', 74, 0.65], [0.29 + n.range(0, 0.01), 'banjo', 79, 0.8]]),
+  }),
 };
 export const SFX_IDS = Object.keys(SFX) as SfxId[];
 

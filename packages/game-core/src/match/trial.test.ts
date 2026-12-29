@@ -1,15 +1,18 @@
 import type { MatchSettings } from '@deadwood/shared';
 import { describe, expect, it } from 'vitest';
 import type { Player } from './state.js';
-import { accuse, matchWith, nonce, say, touch, vote, type TestMatch } from './testing/fixture.js';
+import { accuse, matchWith, meet, nonce, say, touch, vote, type TestMatch } from './testing/fixture.js';
 
 const refused = (key: string) => ({ ok: false, error: expect.objectContaining({ key }) });
 const SIX = ['sheriff', 'doctor', 'hunter', 'bandit', 'forger', 'survivor'] as const;
 
 function discussion(settings?: (s: MatchSettings) => void): TestMatch {
-  const t = matchWith([...SIX], settings ? { settings } : {});
-  t.until('DISCUSSION');
-  t.run(3500);
+  const t = matchWith([...SIX], { settings: (s) => {
+    // The strictest house rules; the milder defaults have tests of their own.
+    Object.assign(s.voting, { absoluteMajority: true, mandatory: false });
+    settings?.(s);
+  } });
+  meet(t);
   return t;
 }
 /** Everybody votes, seat by seat; undefined = says nothing. */
@@ -27,11 +30,11 @@ const verdict = (t: TestMatch) => {
 describe('trial', () => {
   it('gathers everybody at the ring, frozen, and gives the floor to each accused in turn', () => {
     const t = matchWith([...SIX]);
-    t.until('DISCUSSION');
+    meet(t, false);
     t.p.forEach((p, i) => expect(Math.hypot(p.pos.x - t.m.map.trial.seats[i]!.x, p.pos.y - t.m.map.trial.seats[i]!.y)).toBeLessThan(0.01));
     const [a, b, c, d] = t.p as [Player, Player, Player, Player];
     expect(accuse(t, a, d.id)).toEqual(refused('error.accuse_later'));
-    t.run(3500);
+    t.run(7100);
     t.engine.input(a.id, { seq: 1, dx: 1, dy: 0 });
     const before = { ...a.pos };
     t.run(500);
@@ -105,8 +108,7 @@ describe('trial', () => {
     t.m.doors.set(door.id, door);
     t.m.interactables.set(handle.id, handle);
     t.m.openDoors.add(door.id);
-    t.until('DISCUSSION');
-    t.run(3500);
+    meet(t);
     const [a, , , d] = t.p as [Player, Player, Player, Player];
     accuse(t, a, d.id);
     ballot(t, [3, 3, 3, null, 3, 3]);
@@ -188,21 +190,41 @@ describe('trial', () => {
     expect(verdict(t).condemned).toBeNull();
   });
 
-  it('refuses the dead, the detained, self-votes, late votes and forbidden abstentions', () => {
+  it('refuses the dead, self-votes, late votes and forbidden abstentions', () => {
     const t = discussion((s) => void (s.voting.allowAbstain = false));
-    const [a, b, c, d] = t.p as [Player, Player, Player, Player];
+    const [a, b, , d] = t.p as [Player, Player, Player, Player];
     accuse(t, a, d.id);
     expect(vote(t, a, d.id)).toEqual(refused('error.vote_closed'));
     t.until('VOTING');
     b.alive = false;
-    c.detainedUntil = t.m.now + 60000;
     expect(vote(t, a, null)).toEqual(refused('error.no_abstain'));
     expect(vote(t, b, d.id)).toEqual(refused('error.dead'));
-    expect(vote(t, c, d.id)).toEqual(refused('error.detained'));
     expect(vote(t, d, d.id)).toEqual(refused('error.not_yourself'));
     expect(vote(t, a, b.id)).toEqual(refused('error.not_candidate'));
-    // Four can vote: three are needed.
+    // Five can vote: three are needed.
     expect(t.engine.startPayload(a.id).trial!.votesNeeded).toBe(3);
+  });
+
+  it('by default anybody can be voted for without an accusation, and the most votes are enough', () => {
+    const t = matchWith([...SIX]);
+    meet(t);
+    t.until('VOTING');
+    expect(t.m.trial!.candidates).toHaveLength(6);
+    ballot(t, [3, 3, 0, null, undefined, undefined]);
+    expect(verdict(t)).toMatchObject({ condemned: t.p[3]!.id });
+  });
+
+  it('goes straight to the vote once everybody has heard enough', () => {
+    const t = matchWith([...SIX]);
+    meet(t);
+    const enough = (p: Player) => t.engine.command(p.id, { type: 'rest', data: { nonce: nonce() } });
+    for (const p of t.p.slice(0, 5)) expect(enough(p)).toMatchObject({ ok: true });
+    t.run(2000);
+    expect(t.m.trial).toMatchObject({ stage: 'discussion' });
+    expect(t.engine.startPayload(t.p[0]!.id).trial!.ready).toHaveLength(5);
+    enough(t.p[5]!);
+    t.run(1800);
+    expect(t.m.phase).toBe('VOTING');
   });
 
   it('a secret ballot never says who voted for whom, not even in the verdict', () => {

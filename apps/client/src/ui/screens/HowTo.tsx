@@ -7,7 +7,7 @@ import { Icon, Segmented } from '../kit';
 import { sfx } from '../services';
 import { Page } from './Page';
 
-const CYCLE = [['sun', 'day'], ['moon', 'night'], ['sunrise', 'dawn'], ['gavel', 'trial']] as const;
+const CYCLE = [['parcel', 'missions'], ['fire', 'crisis'], ['skull', 'report'], ['gavel', 'trial']] as const;
 const TIPS = ['alibi', 'evidence', 'bodies', 'lies', 'dead'] as const;
 const TIP_ICON: Record<(typeof TIPS)[number], string> = { alibi: 'footprint', evidence: 'investigation', bodies: 'skull', lies: 'con_artist', dead: 'chat' };
 
@@ -44,7 +44,7 @@ export function HowToPanel() {
             <article className={`role-page ${factionClass(role.faction)}`}>
               <header><Icon name={roleIcon(role.id)} size="4rem" /><div><h2>{t(role.nameKey)}</h2><small>{t(`faction.${role.faction}.name`)}</small></div></header>
               <p className="lead">{t(role.descKey)}</p>
-              {role.abilities.map((a) => <div key={a.id} className="how-ability"><Icon name={a.icon} /><div><b>{t(a.nameKey)}</b><small>{a.phases.map((p) => t(`phase.${p}`)).join(' · ')}</small><p>{t(a.descKey)}</p></div></div>)}
+              {role.abilities.map((a) => <div key={a.id} className="how-ability"><Icon name={a.icon} /><div><b>{t(a.nameKey)}</b><p>{t(a.descKey)}</p></div></div>)}
               <p className="tip"><b>{t('how.tipLabel')}</b> {t(role.tipKey)}</p>
             </article>
           </div>

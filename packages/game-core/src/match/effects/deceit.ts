@@ -1,5 +1,5 @@
 import { pushChat } from '../chat.js';
-import { audit, buildingName, credit, dist, giveItem, msg, notify, pay, record, send } from '../core.js';
+import { audit, buildingName, clockAt, credit, dist, giveItem, msg, notify, pay, record, send } from '../core.js';
 import { dropBody } from '../bodies.js';
 import { templateOf, giveEvidence, heldBy, makeEvidence, subjectParams, viewOf } from '../evidence.js';
 import { advance } from '../goals.js';
@@ -53,7 +53,7 @@ export const DECEIT_EFFECTS: Record<string, EffectHandler> = {
       const { m, actor } = ctx;
       const target = ctx.target.player;
       if (!target) return;
-      target.framed = num(ctx, 'suspicion', 0.5);
+      target.framed = { suspicion: num(ctx, 'suspicion', 0.5), until: m.now + num(ctx, 'ms', 90000) };
       credit(actor, 'ability_success');
       record(m, 2, msg('timeline.framed', { name: actor.name, target: target.name }), [actor.id, target.id], target.pos);
       notify(m, actor, 'good', msg('notify.framed', { name: target.name }), { private: true, icon: 'mask' });
@@ -99,7 +99,7 @@ export const DECEIT_EFFECTS: Record<string, EffectHandler> = {
       pay(actor, num(ctx, 'dollars', 10));
       credit(actor, 'ability_success');
       const placeName = buildingName(m, id);
-      m.night.burgled.push({ placeName });
+      m.news.burgled.push({ placeName, clock: clockAt(m) });
       m.breakIns.set(id, makeEvidence(m, 'break_in', actor.pos, { subject: actor, placeName }));
       record(m, 2, msg('timeline.burgled', { name: actor.name, place: placeName }), [actor.id], actor.pos);
       notify(m, actor, 'good', msg('notify.burgled', { place: placeName, dollars: num(ctx, 'dollars', 10) }), { private: true, icon: 'sack' });
@@ -176,8 +176,7 @@ export const DECEIT_EFFECTS: Record<string, EffectHandler> = {
       const { m, actor } = ctx;
       const target = ctx.target.player;
       if (!target) return;
-      actor.tailing = { target: target.id, radius: num(ctx, 'radius', 14) };
-      m.tails.push({ spy: actor.id, target: target.id, since: m.now - m.start });
+      actor.tailing = { target: target.id, radius: num(ctx, 'radius', 14), until: m.now + num(ctx, 'ms', 40000), since: m.now - m.start };
       credit(actor, 'ability_success');
       record(m, 1, msg('timeline.tailed', { name: actor.name, target: target.name }), [actor.id, target.id], actor.pos);
       notify(m, actor, 'good', msg('notify.tailing', { name: target.name }), { private: true, icon: 'spyglass' });

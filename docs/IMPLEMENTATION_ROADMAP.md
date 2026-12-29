@@ -18,7 +18,7 @@ Atualizado em 29/12/2026. "Verificado" quer dizer que foi executado, não apenas
 
 - Instalar no servidor Ubuntu, ao lado da loja (roteiro em `DEPLOY.md`). O login pela loja já foi testado com a API dela, em um
   banco descartável.
-- Rever salas de 6 jogadores (Cidade vence 79% das simulações) e de 10 (39%). Ver `GAME_DESIGN.md`.
+- Rever salas de 4 e 7 jogadores, que pendem para o Bando, e de 9 e 12, que pendem para a Cidade. Ver `GAME_DESIGN.md`.
 - Partidas com pessoas: balanceamento, clareza das regras e som. Os números atuais vêm de agentes quase aleatórios.
 - Ouvir o áudio inteiro, começando pelas vozes sintéticas (grito, coiote, cavalo, galo), a gaita e o tiro. Página de teste:
   `npx vite --port 5184 --strictPort` em `apps/client`, depois `/src/audio/dev.html`.
@@ -38,9 +38,12 @@ dos personagens corrigidos.
 Depois: modos Bang Bang e Rescue, tamanho da cidade e escolha manual de times e classes. Verificado por testes, por centenas de
 partidas entre bots e no navegador. Falta jogar com pessoas, e os testes de banco não rodaram depois dessas mudanças.
 
+Depois: modo história refeito para ser contínuo. Oito missões por pessoa com minijogos, corpo avisado na hora, sino de emergência, cinco sabotagens,
+jornal com o horário das mortes, caderno de quem foi visto e nomes publicados quando as missões terminam. Verificado por testes, por centenas de
+partidas entre bots e no navegador. Falta jogar com pessoas.
+
 ## Diferença em relação ao roadmap original
 
-Salas de 6 jogadores usam 4/1/1 (cidade/gangue/neutros) em vez de 3/2/1, que dá só 23% de vitórias à cidade; 4/1/1 dá 79%, e
-nenhuma das duas equilibra. Salas de 7 voltaram ao 4/2/1 do roadmap. O anfitrião pode ajustar a composição.
+Salas de 6 jogadores usam 4/1/1 (cidade/gangue/neutros) em vez de 3/2/1, que favorecia demais o Bando. Salas de 7 voltaram ao 4/2/1 do roadmap. O anfitrião pode ajustar a composição.
 
 O condenado não é enforcado na praça: fica preso na delegacia, onde também acontece a votação.

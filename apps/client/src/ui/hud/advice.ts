@@ -1,5 +1,5 @@
 import type { ObjectiveState, TrialState } from '@deadwood/protocol';
-import type { FactionId, Msg, Phase } from '@deadwood/shared';
+import type { CrisisKind, FactionId, Msg, Phase } from '@deadwood/shared';
 import type { GuideMark } from '../../contracts';
 
 export interface CoachInput {
@@ -8,6 +8,16 @@ export interface CoachInput {
   jailed: boolean;
   faction: FactionId;
   you: string | null;
+  /** What the town has to deal with. `warning`: the storm has not arrived yet. */
+  crisis: { kind: CrisisKind; warning: boolean } | null;
+  indoors: boolean;
+  /** Carrying water. */
+  bucket: boolean;
+  /** A job is on the screen. */
+  task: boolean;
+  /** A body within reach of a report. */
+  body: boolean;
+  trapped: boolean;
   /** Has this person ever walked? */
   walked: boolean;
   hidden: boolean;
@@ -34,22 +44,43 @@ const say = (icon: string, key: string, params?: Msg['params']): Advice => ({
 /** What to do right now, in one sentence. Only from what the player already knows; null = nothing worth saying. */
 export function advise(c: CoachInput): Advice | null {
   if (c.phase === 'LOBBY' || c.phase === 'FINISHED' || c.aiming) return null;
-  if (c.jailed) return say('handcuffs', 'jailed');
-  if (!c.alive) return say('skull', 'ghost');
+  if (!c.alive) {
+    // The dead go on working for the town, where the rules allow it: the arrow only leads them when it does.
+    if (c.errand && !c.errand.done && !c.trial && !c.task) return atWork(c, 'ghostErrand') ?? say('skull', 'ghost');
+    return c.task ? null : c.jailed ? say('handcuffs', 'jailed') : say('skull', 'ghost');
+  }
   if (c.trial) return atTrial(c, c.trial);
-  if (c.phase === 'DAWN') return say('sunrise', 'dawn');
   if (c.phase !== 'PREPARATION' && c.phase !== 'DAY' && c.phase !== 'NIGHT') return null;
+  if (c.trapped) return say('trap', 'trapped');
+  if (c.crisis) {
+    const urgent = inCrisis(c, c.crisis);
+    if (urgent) return urgent;
+  }
+  if (c.body) return say('skull', c.faction === 'GANG' ? 'bodyGang' : 'body');
+  // The job explains itself.
+  if (c.task) return null;
   if (!c.walked) return say('footprint', 'move');
   if (c.hidden) return say('witness', 'hidden');
   if (c.detained) return say('handcuffs', 'detained');
-  if (c.phase === 'NIGHT' && c.ability) return say('moon', 'ability', { ability: { key: c.ability.nameKey }, n: c.ability.key });
+  if (c.faction === 'GANG' && c.ability) return say('knife', 'ability', { ability: { key: c.ability.nameKey }, n: c.ability.key });
+  return atWork(c, 'errand') ?? say('chat', 'free');
+}
+
+function atWork(c: CoachInput, key: 'errand' | 'ghostErrand'): Advice | null {
   const step = c.errand && !c.errand.done ? c.errand.text.params?.['step'] : undefined;
-  if (step !== undefined) {
-    if (c.atErrand) return say('parcel', 'errandHere', { step });
-    return { icon: 'parcel', title: { key: 'coach.errand', params: { step } }, detail: { key: `coach.errand.${c.via ?? 'item'}` } };
+  if (step === undefined) return null;
+  if (c.atErrand) return say('parcel', 'errandHere', { step });
+  return { icon: 'parcel', title: { key: `coach.${key}`, params: { step } }, detail: { key: `coach.errand.${c.via ?? 'item'}` } };
+}
+
+function inCrisis(c: CoachInput, crisis: NonNullable<CoachInput['crisis']>): Advice | null {
+  switch (crisis.kind) {
+    case 'fire': return say(c.bucket ? 'bucket' : 'fire', c.bucket ? 'fireThrow' : 'fire');
+    case 'storm': return c.indoors ? say('snow', 'stormInside') : say('snow', crisis.warning ? 'stormComing' : 'storm');
+    case 'leak': return say('bucket', 'leak');
+    // Annoying, not deadly: missions go on.
+    case 'lights': return c.task ? null : say('lamp_off', 'lights');
   }
-  if (c.phase === 'NIGHT') return say('moon', c.faction === 'GANG' ? 'nightGang' : 'night');
-  return say('chat', 'free');
 }
 
 function atTrial(c: CoachInput, t: TrialState): Advice | null {

@@ -1,6 +1,8 @@
-import type { ChatMessage, DawnReport, GameStart, Notification, PhaseInfo, RoomState, SelfState } from '@deadwood/protocol';
+import type { ChatMessage, GameStart, NewsReport, Notification, PhaseInfo, RoomState, SelfState } from '@deadwood/protocol';
 import type { EvidenceView } from '@deadwood/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { townClock } from './clock';
+import { jot, placeNameOf } from './diary';
 import { usableChannels, useMatch } from './match';
 import { pruneNotes, useNotebook } from './notebook';
 import { canStart, useRoom } from './room';
@@ -60,8 +62,8 @@ describe('match', () => {
   });
   it('keeps the log on reconnection and drops it for another match', () => {
     s().start(start());
-    s().notify(part<Notification>({ id: 'n1' }), 1);
-    s().notify(part<Notification>({ id: 'n1' }), 2);
+    s().notify(part<Notification>({ id: 'n1' }), 1, '08:00');
+    s().notify(part<Notification>({ id: 'n1' }), 2, '08:05');
     s().start(start());
     expect(s().log).toHaveLength(1);
     s().start(start({ matchId: 'm2' }));
@@ -83,13 +85,16 @@ describe('match', () => {
     s().removeEvidence('e1');
     expect(s().evidence.map((e) => e.id)).toEqual(['e2']);
   });
-  it('folds the newspaper when the trial starts, so it cannot hide the accusations', () => {
+  it('never unfolds the newspaper by itself, and folds it when the vote starts', () => {
     s().start(start());
-    s().setDawn(part<DawnReport>({ round: 1 }));
-    s().setPhase(part<PhaseInfo>({ phase: 'DAWN' }));
-    expect(s().dawnOpen).toBe(true);
-    s().setPhase(part<PhaseInfo>({ phase: 'DISCUSSION' }));
-    expect(s().dawnOpen).toBe(false);
+    s().setPhase(phase('DISCUSSION'));
+    s().setNews(part<NewsReport>({ round: 1 }));
+    expect(s().newsOpen).toBe(false);
+    s().openNews(true);
+    s().setPhase(phase('DISCUSSION'));
+    expect(s().newsOpen).toBe(true);
+    s().setPhase(phase('VOTING'));
+    expect(s().newsOpen).toBe(false);
   });
   it('counts unread messages from others only', () => {
     s().start(start());
@@ -103,6 +108,12 @@ describe('match', () => {
     s().setTargeting({ abilityId: 'x', target: 'player', range: 3 });
     s().setPhase(phase('NIGHT'));
     expect(s().targeting).toBeNull();
+  });
+  it('keeps the aim while the same phase goes on', () => {
+    s().setPhase(phase('NIGHT'));
+    s().setTargeting({ abilityId: 'x', target: 'player', range: 3 });
+    s().setPhase(phase('NIGHT'));
+    expect(s().targeting).not.toBeNull();
   });
   it('does not notify for a hover that says the same', () => {
     const hover = (inRange: boolean) => part<Parameters<ReturnType<typeof s>['setHover']>[0]>({ kind: 'interactable', id: 'door', inRange, labelKey: 'k' });
@@ -141,5 +152,38 @@ describe('notebook', () => {
   it('keeps only the most recent matches', () => {
     const all = Object.fromEntries([1, 2, 3].map((i) => [`m${i}`, { text: '', marks: {}, perPlayer: {}, touchedAt: i }]));
     expect(Object.keys(pruneNotes(all, 2))).toEqual(['m3', 'm2']);
+  });
+});
+
+describe('town clock', () => {
+  const day = { clock: { from: 360, to: 1140 }, startedAt: 1000, endsAt: 2000 };
+  it('runs evenly through the phase and past midnight', () => {
+    expect(townClock(day, 1000)).toBe('06:00');
+    expect(townClock(day, 1500)).toBe('12:30');
+    expect(townClock(day, 9999)).toBe('19:00');
+    expect(townClock({ ...day, clock: { from: 1140, to: 1800 } }, 2000)).toBe('06:00');
+  });
+  it('stands still during a meeting', () => {
+    expect(townClock({ clock: { from: 615, to: 615 }, startedAt: 5, endsAt: 5 }, 90)).toBe('10:15');
+  });
+});
+
+describe('diary', () => {
+  it('extends the last line of whoever stays, and starts another when they move', () => {
+    let d = jot([], [{ playerId: 'a', place: 'Saloon' }, { playerId: 'b', place: null }], 1, '08:00');
+    d = jot(d, [{ playerId: 'a', place: 'Saloon' }], 1, '08:10');
+    d = jot(d, [{ playerId: 'a', place: 'Banco' }], 1, '08:20');
+    expect(d).toEqual([
+      { playerId: 'a', place: 'Saloon', round: 1, from: '08:00', to: '08:10' },
+      { playerId: 'b', place: null, round: 1, from: '08:00', to: '08:00' },
+      { playerId: 'a', place: 'Banco', round: 1, from: '08:20', to: '08:20' },
+    ]);
+    expect(jot(d, [{ playerId: 'a', place: 'Banco' }], 1, '08:20')).toBe(d);
+  });
+  it('names the building first, then the open area', () => {
+    const map = part<Parameters<typeof placeNameOf>[0]>({
+      buildings: [{ name: 'Banco', rect: { x: 0, y: 0, w: 4, h: 4 } }], areas: [{ name: 'Praça', buildingId: null, x: 0, y: 0, w: 9, h: 9 }],
+    });
+    expect([placeNameOf(map, 1, 1), placeNameOf(map, 6, 6), placeNameOf(map, 20, 1)]).toEqual(['Banco', 'Praça', null]);
   });
 });

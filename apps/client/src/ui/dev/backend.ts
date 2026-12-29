@@ -101,7 +101,7 @@ export class DevBackend {
 
   private handle(event: AckEvent, raw: unknown): Ack<unknown> {
     const p = { ...(raw as Record<string, unknown>), nonce: newNonce() };
-    const map: Partial<Record<AckEvent, string>> = { 'player:interact': 'interact', 'player:emote': 'emote', 'ability:use': 'ability', 'evidence:share': 'share_evidence', 'trial:accuse': 'accuse', 'trial:rest': 'rest', 'vote:cast': 'vote' };
+    const map: Partial<Record<AckEvent, string>> = { 'player:interact': 'interact', 'player:emote': 'emote', 'ability:use': 'ability', 'evidence:share': 'share_evidence', 'body:report': 'report', 'sabotage:start': 'sabotage', 'trial:accuse': 'accuse', 'trial:rest': 'rest', 'vote:cast': 'vote' };
     const type = map[event];
     if (type || (event === 'chat:send' && p['channel' as never] !== 'lobby')) {
       if (!this.match) return { ok: false, error: { key: 'error.unknown' } };

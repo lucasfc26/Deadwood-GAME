@@ -21,7 +21,7 @@ export const PROTECTION_EFFECTS: Record<string, EffectHandler> = {
       const works = m.rng.abilities.chance(num(ctx, 'chance', 1));
       audit(m, 'protect', actor.id, target.id, { works });
       // A gambler is not told whether the bet paid off: finding out is the game.
-      if (works) target.protections.push({ kind: self ? 'self' : 'medical', sourceId: actor.id, charges: num(ctx, 'charges', 1), visible: text(ctx, 'status') === 'protected' });
+      if (works) target.protections.push({ kind: self ? 'self' : 'medical', sourceId: actor.id, charges: num(ctx, 'charges', 1), visible: text(ctx, 'status') === 'protected', until: m.now + num(ctx, 'ms', 45000) });
       if (!target.alive) return;
       if (self) notify(m, actor, 'info', msg(num(ctx, 'chance', 1) < 1 ? 'notify.bet_placed' : 'notify.vest_on'), { private: true, icon: ctx.ability.icon });
       else notify(m, actor, 'good', msg('notify.protecting', { name: target.name }), { private: true, icon: ctx.ability.icon });
@@ -48,12 +48,10 @@ export const PROTECTION_EFFECTS: Record<string, EffectHandler> = {
       const { m, actor } = ctx;
       const target = ctx.target.player;
       if (!target) return;
-      target.blessedBy = actor.id;
-      target.blessingTriggered = false;
-      // It also washes away what was done earlier the same night.
-      target.framed = 0;
+      target.blessing = { by: actor.id, until: m.now + num(ctx, 'ms', 60000), triggered: false };
+      // It also washes away what was done before.
+      target.framed = null;
       for (const p of m.players) if (p.tailing?.target === target.id) p.tailing = null;
-      m.tails = m.tails.filter((t) => t.target !== target.id);
       target.selfDirty = true;
       notify(m, actor, 'good', msg('notify.blessing_given', { name: target.name }), { private: true, icon: 'cross' });
       if (target !== actor) notify(m, target, 'good', msg('notify.blessing_received'), { private: true, icon: 'cross' });

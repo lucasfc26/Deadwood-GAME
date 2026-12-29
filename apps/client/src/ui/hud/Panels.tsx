@@ -7,6 +7,7 @@ import { itemIcon, roleDef, roleIcon } from '../content';
 import { Brand, Button, Empty, Icon, IconButton, Modal, Portrait, Segmented, useBusy, useServerNow } from '../kit';
 import { sfx, useServices } from '../services';
 import { blockedReason, useAbilitySlots } from './AbilityBar';
+import { Diary } from './Diary';
 import { Objectives, Statuses } from './RolePanel';
 import { formatSeconds } from '../screens/SettingsEditor';
 
@@ -56,10 +57,11 @@ export function InfoPanel({ onClose }: { onClose: () => void }) {
               <ul className="rule-list">
                 <li>{t(`mode.${settings.mode}`)}</li><li>{t(settings.voting.open ? 'lobby.voteOpen' : 'lobby.voteSecret')}</li><li>{t(settings.voting.absoluteMajority ? 'info.majority' : 'info.plurality')}</li>
                 <li>{t(settings.rules.revealRoleOnDeath ? 'info.revealYes' : 'info.revealNo')}</li><li>{t('info.rounds', { n: settings.rules.maxRounds })}</li><li>{t('info.times', { day: formatSeconds(settings.durations.day), night: formatSeconds(settings.durations.night) })}</li>
+                <li>{t('info.missions', { n: settings.missions.perPlayer })}{settings.missions.reveal ? ` ${t('info.missionsReveal')}` : ''}</li><li>{settings.sabotage.enabled.length > 0 ? t('info.sabotage', { time: formatSeconds(settings.sabotage.seconds) }) : t('info.noSabotage')}</li><li>{t('info.killCooldown', { time: formatSeconds(settings.rules.killCooldown) })}</li>
               </ul></section>
           ) : null}
           <section className="info-log"><h3>{t('info.log')}</h3>
-            {log.length === 0 ? <p className="muted">{t('info.noLog')}</p> : <ul>{[...log].reverse().map((n) => <li key={n.id} className={`tone-${n.tone}`}><Icon name={n.icon ?? 'scroll'} /><span>{tm(n.text)}</span></li>)}</ul>}
+            {log.length === 0 ? <p className="muted">{t('info.noLog')}</p> : <ul>{[...log].reverse().map((n) => <li key={n.id} className={`tone-${n.tone}`}><Icon name={n.icon ?? 'scroll'} />{n.clock ? <time>{n.clock}</time> : null}<span>{tm(n.text)}</span></li>)}</ul>}
           </section>
         </aside>
       </div>
@@ -104,7 +106,7 @@ export function NotebookPanel({ onClose }: { onClose: () => void }) {
   const { setText, setPlayerNote } = useNotebook.getState();
   const seat = useSeats();
   const [fresh] = useState(() => useMatch.getState().freshEvidence);
-  const [tab, setTab] = useState<'evidence' | 'board' | 'notes'>('evidence');
+  const [tab, setTab] = useState<'evidence' | 'diary' | 'board' | 'notes'>('evidence');
   const [type, setType] = useState<EvidenceType | 'all'>('all');
   const [order, setOrder] = useState<'recent' | 'reliable'>('recent');
   const [about, setAbout] = useState('');
@@ -119,7 +121,7 @@ export function NotebookPanel({ onClose }: { onClose: () => void }) {
   const canShare = alive && trial !== null && (trial.stage === 'gathering' || trial.stage === 'discussion' || trial.stage === 'defense');
   return (
     <Modal title={t('note.title')} onClose={onClose} className="modal-lg notebook">
-      <Segmented tabs label={t('note.title')} value={tab} onChange={setTab} options={[{ value: 'evidence', label: t('note.evidence'), icon: 'investigation' }, { value: 'board', label: t('note.board'), icon: 'wanted' }, { value: 'notes', label: t('note.notes'), icon: 'pencil' }]} />
+      <Segmented tabs label={t('note.title')} value={tab} onChange={setTab} options={[{ value: 'evidence', label: t('note.evidence'), icon: 'investigation' }, { value: 'diary', label: t('note.diary'), icon: 'hourglass' }, { value: 'board', label: t('note.board'), icon: 'wanted' }, { value: 'notes', label: t('note.notes'), icon: 'pencil' }]} />
       {tab === 'evidence' ? (evidence.length === 0 ? <Empty icon="notebook" title={t('note.empty')} text={t('note.empty.text')} /> : (
         <>
           <div className="note-filters">
@@ -135,7 +137,7 @@ export function NotebookPanel({ onClose }: { onClose: () => void }) {
           </div>
           {canShare ? null : <p className="note">{t('note.shareLater')}</p>}
         </>
-      )) : tab === 'board' ? (
+      )) : tab === 'diary' ? <Diary /> : tab === 'board' ? (
         <div className="board-cols">
           {([...MARKS.map((m) => m.value), 'none'] as const).map((col) => {
             const list = players.filter((p) => p.id !== you && (notes.marks[p.id] ?? 'none') === col);
@@ -193,8 +195,8 @@ export function AbilitiesPanel({ onClose }: { onClose: () => void }) {
             return (
               <article key={slot.def.id} className="how-ability"><span className="kbd-icon"><Icon name={slot.def.icon} /><kbd>{i + 1}</kbd></span>
                 <div><b>{t(slot.def.nameKey)}</b><p>{t(slot.def.descKey)}</p>
-                  <ul className="facts"><li>{slot.def.phases.map((p) => t(`phase.${p}`)).join(' · ')}</li><li>{slot.def.targetRules.range === null || slot.def.target === 'none' || slot.def.target === 'evidence' ? t('ability.anywhere') : t('ability.range', { n: Math.round(slot.def.targetRules.range) })}</li>
-                    {slot.def.cooldownMs > 0 ? <li>{t('ability.cooldown', { time: formatClock(slot.def.cooldownMs) })}</li> : null}{slot.state.usesLeftPhase !== null ? <li>{t('ability.leftPhase', { n: slot.state.usesLeftPhase })}</li> : null}{slot.state.usesLeftMatch !== null ? <li>{t('ability.leftMatch', { n: slot.state.usesLeftMatch })}</li> : null}<li>{t(`ability.${slot.def.resolution}`)}</li></ul>
+                  <ul className="facts"><li>{slot.def.targetRules.range === null || slot.def.target === 'none' || slot.def.target === 'evidence' ? t('ability.anywhere') : t('ability.range', { n: Math.round(slot.def.targetRules.range) })}</li>
+                    {slot.def.cooldownMs > 0 ? <li>{t('ability.cooldown', { time: formatClock(slot.def.cooldownMs) })}</li> : null}{slot.state.usesLeftMatch !== null ? <li>{t('ability.leftMatch', { n: slot.state.usesLeftMatch })}</li> : null}</ul>
                   <small className={why ? 'bad' : 'good'}><Icon name={why ? 'lock' : 'check'} />{why ?? t('ability.ready')}</small></div>
               </article>
             );

@@ -11,12 +11,14 @@ import { ownedOf } from '../wardrobe';
 import { AbilityBar, BusyRing, isTyping, TargetingBanner } from './AbilityBar';
 import { Chat } from './Chat';
 import { Coach, GuideArrow } from './Coach';
-import { Dawn } from './Dawn';
+import { CrisisBanner, DangerVeil, ReportButton, SabotageMenu } from './Crisis';
 import { MapPanel, Minimap } from './Minimap';
 import { AbilitiesPanel, Dock, InfoPanel, InventoryPanel, NotebookPanel } from './Panels';
+import { MeetingSplash, NewsPaper } from './News';
 import { RolePanel } from './RolePanel';
 import { RoleReveal } from './RoleReveal';
 import { Countdown, DuelCoach, GunHud, KillFeed, ScorePanel, useDuel } from './Shootout';
+import { TaskOverlay } from './Task';
 import { Toasts } from './Toasts';
 import { PhasePlate } from './TopBar';
 import { TrialPanel, Verdict } from './Trial';
@@ -28,6 +30,7 @@ function HoverPrompt() {
   const targeting = useMatch((s) => s.targeting);
   const seat = useSeats();
   const { game } = useServices();
+  const bells = useMatch((s) => s.self?.bells ?? null);
   const box = useRef<HTMLDivElement>(null);
   const shown = hover !== null && targeting === null;
   // The camera moves on every frame and so must the prompt: React only decides what it says.
@@ -41,7 +44,7 @@ function HoverPrompt() {
   const who = hover.kind === 'player' ? seat(hover.id) : null;
   return (
     <div ref={box} className={`prompt ${hover.inRange ? '' : 'is-far'}`} role="status">
-      <span className="prompt-box">{hover.inRange ? <kbd>E</kbd> : <Icon name="footprint" />}<span>{who ? <b>{who.player.name}</b> : null}{t(hover.labelKey)}{hover.inRange ? null : <small>{t('hud.closer')}</small>}</span></span>
+      <span className="prompt-box">{hover.inRange ? <kbd>E</kbd> : <Icon name="footprint" />}<span>{who ? <b>{who.player.name}</b> : null}{t(hover.labelKey)}{hover.inRange ? null : <small>{t('hud.closer')}</small>}{hover.inRange && hover.labelKey === 'interact.ring_bell' ? <small>{t(bells === null ? 'hud.bell' : bells > 0 ? 'hud.bell.left' : 'hud.bell.none', { n: bells ?? 0 })}</small> : null}</span></span>
     </div>
   );
 }
@@ -134,21 +137,22 @@ export default function MatchScreen() {
   return (
     <main className={`match ${trial ? 'in-trial' : ''} ${alive ? '' : 'is-ghost'} ${targeting ? 'is-aiming' : ''}`}>
       <div ref={world} className="world" />
+      {duel ? null : <DangerVeil />}
       <GuideArrow />
       <HoverPrompt />
       <div className="hud">
         <div className="hud-tl">{duel ? <ScorePanel /> : <RolePanel />}</div>
-        <div className="hud-top"><PhasePlate />{duel ? <DuelCoach /> : <Coach />}{alive || finished ? null : <p className="ghost-note"><Icon name={jailed ? 'handcuffs' : 'skull'} />{t(duel ? 'duel.ghost' : jailed ? 'hud.jailNote' : 'hud.ghostNote')}</p>}</div>
+        <div className="hud-top"><PhasePlate />{duel ? <DuelCoach /> : <><CrisisBanner /><Coach /></>}{alive || finished ? null : <p className="ghost-note"><Icon name={jailed ? 'handcuffs' : 'skull'} />{t(duel ? 'duel.ghost' : jailed ? 'hud.jailNote' : 'hud.ghostNote')}</p>}</div>
         <div className="hud-tr">{trial ? <TrialPanel /> : <Minimap />}{duel ? <KillFeed /> : null}<Toasts /></div>
         <div className="hud-bl"><Chat inputRef={chatInput} docked={trial !== null} /></div>
-        <div className="hud-bottom"><TargetingBanner /><BusyRing />{duel ? <GunHud /> : trial ? null : <AbilityBar />}</div>
+        <div className="hud-bottom"><TargetingBanner /><BusyRing />{duel ? <GunHud /> : trial ? null : <><TaskOverlay /><ReportButton /><div className="row tools"><AbilityBar /><SabotageMenu /></div></>}</div>
         <div className="hud-br">
           {emotes ? <Emotes onClose={() => setEmotes(false)} /> : null}
           {alive ? <button type="button" className="ibtn" aria-label={`${t('hud.emotes')} (G)`} data-tip={`${t('hud.emotes')} (G)`} data-tip-at="left" aria-expanded={emotes} onClick={() => setEmotes((v) => !v)}><Icon name="hand" /></button> : null}
           <Dock />
         </div>
       </div>
-      {duel ? <Countdown /> : <><Verdict /><Dawn /></>}
+      {duel ? <Countdown /> : <><Verdict /><MeetingSplash /><NewsPaper /></>}
       <LoadingTown />
       {duel ? null : <RoleReveal />}
       {panel === 'info' ? <InfoPanel onClose={close} /> : panel === 'map' ? <MapPanel onClose={close} /> : panel === 'notebook' ? <NotebookPanel onClose={close} /> : panel === 'inventory' ? <InventoryPanel onClose={close} />

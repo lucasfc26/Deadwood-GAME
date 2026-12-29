@@ -21,6 +21,9 @@ export class Guide {
   /** Ways between the street and each building. */
   private readonly entrances = new Map<string, Interactable[]>();
 
+  /** Things that come and go: what a crisis asks for, traps. */
+  extras: readonly Interactable[] = [];
+
   constructor(private readonly world: World) {
     const doors = new Map<string, Door>(world.map.doors.map((d) => [d.id, d]));
     for (const i of world.map.interactables) {
@@ -34,11 +37,22 @@ export class Guide {
   }
 
   item(id: string): Interactable | undefined {
-    return this.items.get(id);
+    return this.items.get(id) ?? this.extras.find((i) => i.id === id);
+  }
+  /** The closest front door that is not locked away in some yard: where to run from a storm. */
+  nearestDoor(pos: WorldPos): Interactable | null {
+    let best: Interactable | null = null;
+    for (const list of this.entrances.values()) for (const i of list) if (!best || far(pos, i) < far(pos, best)) best = i;
+    return best;
+  }
+  nearestOf(pos: WorldPos, kind: Interactable['kind']): Interactable | null {
+    let best: Interactable | null = null;
+    for (const i of this.items.values()) if (i.kind === kind && (!best || far(pos, i) < far(pos, best))) best = i;
+    return best;
   }
 
   next(pos: WorldPos, targetId: string): GuideStep | null {
-    const target = this.items.get(targetId);
+    const target = this.item(targetId);
     if (!target) return null;
     const here = this.world.buildingAt(pos);
     // Not `target.buildingId`: a mailbox belongs to a house but hangs outside it.
@@ -111,10 +125,11 @@ export class Route {
 }
 
 /** Puts the arrow above a point on screen or, when that is out of view, on an ellipse around the centre, turned to it. */
-export function aim(x: number, y: number, width: number, height: number): Pick<GuideMark, 'x' | 'y' | 'turn'> {
-  if (x > width * 0.06 && x < width * 0.94 && y > height * 0.27 && y < height * 0.86) return { x, y, turn: null };
+/** `top` is the share of the screen that notices cover. */
+export function aim(x: number, y: number, width: number, height: number, top = 0.27): Pick<GuideMark, 'x' | 'y' | 'turn'> {
+  if (x > width * 0.06 && x < width * 0.94 && y > height * top && y < height * 0.86) return { x, y, turn: null };
   const dx = x - width / 2;
   const dy = y - height / 2;
-  const k = 1 / Math.max(1e-6, Math.hypot(dx / (width * 0.33), dy / (height * 0.27)));
+  const k = 1 / Math.max(1e-6, Math.hypot(dx / (width * 0.33), dy / (height * (dy < 0 ? 0.54 - top : 0.27))));
   return { x: width / 2 + dx * k, y: height / 2 + dy * k, turn: Math.atan2(dy, dx) };
 }

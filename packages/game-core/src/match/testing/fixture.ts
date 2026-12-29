@@ -4,6 +4,8 @@ import { Rng, type MatchSettings } from '@deadwood/shared';
 import type { World } from '../../contracts.js';
 import { createWorld } from '../../world/index.js';
 import { DeadwoodMatch } from '../engine.js';
+import { callMeeting } from '../phases.js';
+import { GATHERING_MS } from '../trial.js';
 import { ensureHeirloom, runtimeOf } from '../roster.js';
 import type { Match, Player } from '../state.js';
 
@@ -71,6 +73,8 @@ export function fixtureMap(): TownMap {
   map.areas.push({ id: 'a_street', kind: 'street', name: 'Rua Única', level: null, buildingId: null, x: 0, y: 0, w: W, h: H });
   map.interactables.push({ id: 'i_grave', kind: 'grave', x: 54, y: 20, level: 0, radius: 1.5, buildingId: null, refId: null, durationMs: 1000 });
   map.interactables.push({ id: 'i_notice', kind: 'read_notice', x: 28, y: 16, level: 0, radius: 1.5, buildingId: null, refId: null, durationMs: 0 });
+  map.interactables.push({ id: 'i_well', kind: 'water', x: 24, y: 22, level: 0, radius: 1.5, buildingId: null, refId: null, durationMs: 500 });
+  for (const [i, x] of [6, 52].entries()) map.lights.push({ id: `l_street_${i}`, x, y: 28, level: 0, z: 3, radius: 4, color: 0xffcc88, flicker: 0.1, buildingId: null });
   map.lights.push({ id: 'l_plaza', x: 28, y: 22, level: 0, z: 3, radius: 6, color: 0xffcc88, flicker: 0.3, buildingId: null });
   return map;
 }
@@ -82,7 +86,7 @@ let shared: World | null = null;
 /** The world is immutable, so every test can share one. */
 export const fixtureWorld = (): World => (shared ??= createWorld(fixtureMap()));
 
-export const FAST = { preparation: 5, day: 40, night: 40, dawn: 5, discussion: 10, defense: 5, voting: 10, resolution: 5 };
+export const FAST = { preparation: 5, day: 40, night: 40, discussion: 10, defense: 5, voting: 10, resolution: 5 };
 
 export interface TestMatch {
   engine: DeadwoodMatch;
@@ -157,7 +161,20 @@ export const vote = (t: TestMatch, p: Player, targetId: string | null) => t.engi
 export const accuse = (t: TestMatch, p: Player, targetId: string) => t.engine.command(p.id, { type: 'accuse', data: { nonce: nonce(), targetId } });
 export const say = (t: TestMatch, p: Player, channel: 'near' | 'trial' | 'gang' | 'dead', text: string) =>
   t.engine.command(p.id, { type: 'chat', data: { nonce: nonce(), channel, text } });
-/** Past the grace period of the night, when blades may be drawn. */
+/** Finishes the job of a mission that `touch` has started. */
+export function finishJob(t: TestMatch, p: Player, targetId: string) {
+  t.run(2600);
+  return t.engine.command(p.id, { type: 'interact', data: { nonce: nonce(), targetId, option: 'done' } });
+}
+/** The town meets, and has read the paper. */
+export function meet(t: TestMatch, read = true): void {
+  if (t.m.phase === 'PREPARATION') t.until('DAY');
+  callMeeting(t.m, { kind: 'bell', by: t.p[0]!.id });
+  if (read) t.run(GATHERING_MS + 100);
+}
+/** As if everybody had waited long enough. */
+export const rested = (t: TestMatch): void => t.p.forEach((p) => p.abilities.forEach((a) => (a.readyAt = 0)));
+/** Past dusk, when it is as dark as it gets. */
 export function midnight(t: TestMatch): void {
   t.until('NIGHT');
   t.run(9000);

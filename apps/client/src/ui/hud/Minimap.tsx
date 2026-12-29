@@ -11,13 +11,34 @@ import { drawLabel, drawToken, fitTown, project, sizeCanvas } from './mapDraw';
 
 const RADIUS_TILES = 15;
 
-/** The errand's place; in a rescue, which has two, the closest. */
-const errandAt = (you?: { x: number; y: number }) => {
-  const s = useMatch.getState();
-  const places = (s.self?.objectives ?? []).flatMap((o) => (o.kind === 'errand' && !o.done && o.at ? [o.at] : []));
-  if (s.shootout && you) places.sort((a, b) => Math.hypot(a.x - you.x, a.y - you.y) - Math.hypot(b.x - you.x, b.y - you.y));
-  return places[0] ?? null;
-};
+interface Spot { itemId: string; x: number; y: number; buildingId: string | null }
+/** Every place that still wants something from this player. The one the arrow leads to comes apart from the others. */
+function errands(town: TownView, goal: string | null): { main: Spot | null; others: Spot[] } {
+  const { self, phase } = useMatch.getState();
+  const missions: Spot[] = (self?.objectives ?? []).flatMap((o) => (o.kind === 'errand' && !o.done && o.at ? [o.at] : []));
+  const sites: Spot[] = (phase?.crisis?.sites ?? []).filter((s) => s.done < s.need).map((s) => ({ itemId: s.item.id, x: s.item.x, y: s.item.y, buildingId: null }));
+  const at = (s: Spot) => s.itemId === goal;
+  const main = missions.find(at) ?? sites.find(at) ?? null;
+  // During a crisis the arrow may lead to water or to a door, which nobody lists.
+  const thing = main ? null : town.map.interactables.find((i) => i.id === goal);
+  return { main: main ?? (thing ? { itemId: thing.id, x: thing.x, y: thing.y, buildingId: null } : null), others: [...missions, ...sites].filter((s) => !at(s)) };
+}
+/** Fires and the water to put them out with, for both maps. `at` turns tiles into pixels. */
+function drawTrouble(g: CanvasRenderingContext2D, town: TownView, at: (x: number, y: number) => { x: number; y: number }, r: number): void {
+  const crisis = useMatch.getState().phase?.crisis;
+  if (!crisis) return;
+  for (const id of crisis.buildings) {
+    const b = town.map.buildings.find((x) => x.id === id)?.rect;
+    if (!b) continue;
+    g.beginPath();
+    [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].forEach(([x, y], i) => { const c = at(x!, y!); if (i === 0) g.moveTo(c.x, c.y); else g.lineTo(c.x, c.y); });
+    g.closePath();
+    g.fillStyle = '#ff6a1eb0'; g.fill(); g.strokeStyle = '#fff0c0'; g.lineWidth = 2; g.stroke();
+  }
+  const dot = (x: number, y: number, fill: string) => { const c = at(x, y); g.beginPath(); g.arc(c.x, c.y, r, 0, 7); g.fillStyle = fill; g.fill(); g.strokeStyle = '#1d1511'; g.lineWidth = 1.6; g.stroke(); };
+  if (crisis.kind === 'fire') for (const i of town.map.interactables) if (i.kind === 'water') dot(i.x, i.y, '#5ab4e0');
+  for (const s of crisis.sites) if (s.done < s.need) dot(s.item.x, s.item.y, '#ff4a2e');
+}
 
 /** Yellow pin with a dark rim, or an arrow when the place lies beyond the edge. */
 function drawErrand(g: CanvasRenderingContext2D, x: number, y: number, r: number, turn: number | null): void {
@@ -41,7 +62,7 @@ function drawErrand(g: CanvasRenderingContext2D, x: number, y: number, r: number
   g.restore();
 }
 
-function paintMinimap(el: HTMLCanvasElement, town: TownView, data: MinimapData): void {
+function paintMinimap(el: HTMLCanvasElement, town: TownView, data: MinimapData & { goal: string | null }): void {
   const s = sizeCanvas(el);
   if (!s) return;
   const { g, w, h } = s;
@@ -70,7 +91,12 @@ function paintMinimap(el: HTMLCanvasElement, town: TownView, data: MinimapData):
     const seat = seatOf(players, o.id, safe);
     drawToken(g, p.x, p.y, 7.5, seat?.color ?? '#cbb48a', seat?.index ?? 0);
   }
-  const goal = errandAt(data.you);
+  drawTrouble(g, town, at, 5);
+  const { main: goal, others } = errands(town, data.goal);
+  for (const o of others) {
+    const p = at(o.x, o.y);
+    g.beginPath(); g.arc(p.x, p.y, 4, 0, 7); g.fillStyle = '#ffd21f'; g.fill(); g.strokeStyle = '#1d1511'; g.lineWidth = 1.5; g.stroke();
+  }
   if (goal) {
     const home = town.map.buildings.find((b) => b.id === goal.buildingId)?.rect;
     if (home) {
@@ -109,7 +135,7 @@ export function Minimap() {
     const draw = () => {
       const town = game.town.value;
       const data = game.minimap.value;
-      if (ref.current && town && data) paintMinimap(ref.current, town, data);
+      if (ref.current && town && data) paintMinimap(ref.current, town, { ...data, goal: game.guide.value?.goal ?? null });
     };
     draw();
     const offs = [game.minimap.subscribe(draw), game.town.subscribe(draw)];
@@ -136,6 +162,7 @@ export function MapPanel({ onClose }: { onClose: () => void }) {
   const { game } = useServices();
   const town = useSignal(game.town);
   const evidence = useMatch((s) => s.evidence);
+  const crisis = useMatch((s) => s.phase?.crisis?.kind);
   const players = useMatch((s) => s.players);
   const safe = useSettings((s) => s.safeColors);
   const ref = useRef<HTMLCanvasElement>(null);
@@ -163,7 +190,12 @@ export function MapPanel({ onClose }: { onClose: () => void }) {
         g.beginPath(); g.moveTo(c.x, c.y); g.arc(c.x, c.y - 13, 7, Math.PI * 0.8, Math.PI * 2.2); g.closePath();
         g.fillStyle = '#8d3832'; g.fill(); g.strokeStyle = '#fff4d6'; g.lineWidth = 1.5; g.stroke();
       }
-      const goal = errandAt(game.minimap.value?.you);
+      drawTrouble(g, town, (x, y) => project(p, x, y), 7);
+      const { main: goal, others } = errands(town, game.guide.value?.goal ?? null);
+      for (const o of others) {
+        const c = project(p, o.x, o.y);
+        drawErrand(g, c.x, c.y, 7, null);
+      }
       if (goal) {
         const home = town.map.buildings.find((b) => b.id === goal.buildingId)?.rect;
         if (home) {
@@ -199,7 +231,7 @@ export function MapPanel({ onClose }: { onClose: () => void }) {
   return (
     <Modal title={town?.map.lore.townName ?? t('map.title')} onClose={onClose} className="modal-xl map-modal">
       <canvas ref={ref} className="map-canvas" role="img" aria-label={t('map.title')} />
-      <p className="map-legend"><span><i className="dot-you" />{t('map.you')}</span><span><i className="dot-goal" />{t('map.errand')}</span><span><i className="dot-pin" />{t('map.evidence')}</span><span><i className="dot-shape" />{t('map.shape')}</span><span className="grow" />{t('map.note')}</p>
+      <p className="map-legend"><span><i className="dot-you" />{t('map.you')}</span><span><i className="dot-goal" />{t('map.errand')}</span>{crisis ? <span><i className="dot-crisis" />{t('map.crisis')}</span> : null}{crisis === 'fire' ? <span><i className="dot-water" />{t('map.water')}</span> : null}<span><i className="dot-pin" />{t('map.evidence')}</span><span><i className="dot-shape" />{t('map.shape')}</span><span className="grow" />{t('map.note')}</p>
     </Modal>
   );
 }

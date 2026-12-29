@@ -10,16 +10,19 @@ export const BOT_THINK_MS = 250;
 const QUIET_MS = 25_000;
 /** Time between the first words of a defence and giving up the floor. */
 const DEFENSE_MS = 5000;
+/** A beginner gets this long to find the first mission before the town starts burning. */
+const CALM_MS = 40_000;
 
-/** A player run by the server so that a room can start with few people. It does its errands and says a few words. */
+/** A player run by the server so that a room can start with few people. It does its missions, answers alarms and says a few words. */
 export class Bot extends Agent {
   private spokeAt = -Infinity;
   private defendedAt: number | null = null;
   private round = 1;
+  private calmUntil: number | null = null;
   /** Already said by somebody within earshot: nobody repeats it. */
   private readonly heard = new Set<string>();
 
-  /** `spared` is left alone for the first round: somebody learning the game alone should live to see a trial. */
+  /** Nobody attacks `spared` on the first day: somebody learning the game alone should live to see a trial. */
   constructor(id: PlayerId, start: GameStart, engine: MatchEngine, rng: Rng, private readonly spared: PlayerId | null = null) {
     super(id, start, engine, engine.world, rng);
   }
@@ -27,10 +30,17 @@ export class Bot extends Agent {
   override receive(o: Outbound): void {
     super.receive(o);
     if (o.event === 'chat:message') this.heard.add(o.payload.text);
-    else if (o.event === 'game:phase') this.round = o.payload.round;
+    else if (o.event === 'game:phase') {
+      this.round = o.payload.round;
+      if (o.payload.phase === 'DAY') this.calmUntil ??= o.payload.startedAt + CALM_MS;
+    }
   }
   protected override mayTarget(id: PlayerId): boolean {
     return this.round > 1 || id !== this.spared;
+  }
+
+  protected override mayStrike(): boolean {
+    return this.round > 1 || this.spared === null || (this.calmUntil !== null && (this.snap?.t ?? 0) >= this.calmUntil);
   }
 
   override think(snap: Snapshot): void {
@@ -38,7 +48,7 @@ export class Bot extends Agent {
     if (!this.self.alive || (this.phase !== 'DAY' && this.phase !== 'NIGHT') || snap.t - this.spokeAt < QUIET_MS) return;
     const heard = snap.actors.some((a) => a.seen === 'clear' && a.level === snap.you.level && Math.hypot(a.x - snap.you.x, a.y - snap.you.y) < 4);
     if (!heard || !this.rng.chance(0.01)) return;
-    const lines = this.phase === 'NIGHT' ? BOT_LINES.night : this.round > 1 ? [...BOT_LINES.day, ...BOT_LINES.morning] : BOT_LINES.day;
+    const lines = this.info.crisis ? BOT_LINES.crisis : this.phase === 'NIGHT' ? BOT_LINES.night : this.round > 1 ? [...BOT_LINES.day, ...BOT_LINES.morning] : BOT_LINES.day;
     const fresh = lines.filter((l) => !this.heard.has(l));
     if (fresh.length > 0) this.say('near', fresh);
   }
@@ -72,8 +82,6 @@ export class Bot extends Agent {
   }
 
   protected override somewhere(): Interactable | undefined {
-    const errand = this.self.objectives.find((o) => o.kind === 'errand' && !o.done && o.at)?.at;
-    if (errand && this.rng.chance(0.6)) return this.world.map.interactables.find((i) => i.id === errand.itemId);
     const next = super.somewhere();
     // Out of sight or at the vault, a bot would only confuse the people it plays with.
     return next?.kind === 'hide' || next?.kind === 'vault' ? undefined : next;

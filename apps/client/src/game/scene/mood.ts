@@ -67,16 +67,17 @@ const VERDICT: Grade = {
 };
 
 type Key = readonly [at: number, grade: Grade];
-const DAY_TRACK: readonly Key[] = [[0, MORNING], [0.35, NOON], [0.65, NOON], [0.88, GOLDEN], [1, DUSK]];
+// Night runs into day and day into night: each track starts with the light the other one ends with.
+const DAY_TRACK: readonly Key[] = [[0, DAWN], [0.12, MORNING], [0.35, NOON], [0.65, NOON], [0.88, GOLDEN], [1, DUSK]];
 const NIGHT_TRACK: readonly Key[] = [[0, DUSK], [0.09, NIGHT], [0.93, NIGHT], [1, DAWN]];
-const DAWN_TRACK: readonly Key[] = [[0, DAWN], [1, MORNING]];
-const PREP_TRACK: readonly Key[] = [[0, GOLDEN], [1, GOLDEN]];
+const PREP_TRACK: readonly Key[] = [[0, DAWN], [1, DAWN]];
+const END_TRACK: readonly Key[] = [[0, GOLDEN], [1, GOLDEN]];
 const TRIAL_TRACK: readonly Key[] = [[0, TRIAL], [1, TRIAL]];
 const VERDICT_TRACK: readonly Key[] = [[0, VERDICT], [1, VERDICT]];
 
 const TRACKS: Record<PhaseInfo['phase'], readonly Key[]> = {
-  LOBBY: PREP_TRACK, PREPARATION: PREP_TRACK, DAY: DAY_TRACK, NIGHT: NIGHT_TRACK, DAWN: DAWN_TRACK,
-  DISCUSSION: TRIAL_TRACK, VOTING: TRIAL_TRACK, RESOLUTION: VERDICT_TRACK, FINISHED: PREP_TRACK,
+  LOBBY: PREP_TRACK, PREPARATION: PREP_TRACK, DAY: DAY_TRACK, NIGHT: NIGHT_TRACK,
+  DISCUSSION: TRIAL_TRACK, VOTING: TRIAL_TRACK, RESOLUTION: VERDICT_TRACK, FINISHED: END_TRACK,
 };
 
 const TRIPLES = ['ambient', 'shadows', 'highlights', 'haze'] as const;
@@ -105,6 +106,7 @@ export class Mood {
   storm = 0;
   rain = 0;
   dust = 0;
+  snow = 0;
   wind = 0.2;
   /** Position of the last phase, 0..1. */
   progress = 0;
@@ -125,17 +127,21 @@ export class Mood {
     let storm = 0;
     let rain = 0;
     let dust = 0;
+    let snow = 0;
     let wind = 0.22;
     if (phase) {
       if (phase.weather === 'windy') wind = 0.75;
       if (phase.weather === 'dusty') { dust = 1; wind = 0.6; }
       if (phase.weather === 'rain') { rain = 1; wind = 0.45; }
+      // A few flakes as a warning, then the blizzard.
+      if (phase.weather === 'snow') { snow = phase.crisis && serverNow < phase.crisis.strikesAt ? 0.3 : 1; wind = 0.5 + 0.9 * snow; }
       for (const e of phase.events) if (e.id === 'sandstorm') { storm = 1; wind = 1.6; }
     }
     const ease = this.fresh ? 1 : 1 - Math.exp(-dtMs / 1800);
     this.storm += (storm - this.storm) * ease;
     this.rain += (rain - this.rain) * ease;
     this.dust += (dust - this.dust) * ease;
+    this.snow += (snow - this.snow) * ease;
     this.wind += (wind - this.wind) * ease;
     this.flash *= Math.exp(-dtMs / 130);
     if (this.flash < 0.004) this.flash = 0;
@@ -155,6 +161,23 @@ export class Mood {
       t.haze[1] += (0.56 * (1 - t.night * 0.7) - t.haze[1]) * 0.7 * r;
       t.haze[2] += (0.64 * (1 - t.night * 0.6) - t.haze[2]) * 0.7 * r;
       t.hazeAmount += 0.1 * r;
+    }
+    const w = this.snow;
+    if (w > 0.01) {
+      // Whiteout: pale blue, flat, and lamps lit at noon.
+      t.ambient[0] *= 1 - 0.3 * w;
+      t.ambient[1] *= 1 - 0.16 * w;
+      t.ambient[2] += (Math.max(t.ambient[2], 0.62) - t.ambient[2]) * w;
+      t.saturation *= 1 - 0.42 * w;
+      t.sunAlpha *= 1 - w;
+      t.clouds *= 1 - w;
+      t.night = Math.max(t.night, 0.4 * w);
+      const pale = 1 - t.night * 0.45;
+      t.haze[0] += (0.78 * pale - t.haze[0]) * w;
+      t.haze[1] += (0.86 * pale - t.haze[1]) * w;
+      t.haze[2] += (0.96 * pale - t.haze[2]) * w;
+      t.hazeAmount += 0.55 * w;
+      t.vignette += 0.12 * w;
     }
     const s = Math.max(this.storm, this.dust * 0.35);
     if (s > 0.01) {

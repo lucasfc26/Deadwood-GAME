@@ -32,7 +32,7 @@ function accelerated(factor: number): EngineFactory & { secrets: { matchId: stri
 }
 const shortMatch = () => {
   const settings = defaultSettings('story');
-  settings.durations = { preparation: 5, day: 20, night: 40, dawn: 5, discussion: 10, defense: 5, voting: 10, resolution: 5 };
+  settings.durations = { preparation: 5, day: 20, night: 40, discussion: 10, defense: 5, voting: 10, resolution: 5 };
   settings.rules.maxRounds = 3;
   return settings;
 };

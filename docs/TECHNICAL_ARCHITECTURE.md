@@ -55,10 +55,12 @@ função em nenhum ponto.
 ## Máquina de estados
 
 ```text
-LOBBY ─► PREPARATION ─► DAY ─► NIGHT ─► DAWN ─► DISCUSSION ─► VOTING ─► RESOLUTION ─┐
-                         ▲                                                           │
-                         └───────────────────────────────────────────────────────────┘
-                  vitória verificada a cada morte e a cada troca de fase ─► FINISHED
+LOBBY ─► PREPARATION ─► DAY ◄──────► NIGHT        (missões, habilidades e crises correm nos dois)
+                         │   ▲          │ ▲
+        corpo avisado,   ▼   │          ▼ │        a reunião devolve à hora em que parou
+        sino ou nomes   DISCUSSION ─► VOTING ─► RESOLUTION
+        publicados
+        vitória verificada a cada morte, a cada crise perdida e a cada troca de fase ─► FINISHED
 ```
 
 ## Versões

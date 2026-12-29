@@ -2,14 +2,14 @@ import type { AbilityCmd, AbilityState } from '@deadwood/protocol';
 import type { AbilityDef } from '@deadwood/shared';
 import type { ContentKey } from '@deadwood/game-data';
 import { EFFECTS, type EffectContext } from './effects/index.js';
-import { audit, cue, dist, msg, notify } from './core.js';
+import { audit, clockAt, cue, dist, isRoaming, msg, notify, placeNameAt } from './core.js';
 import { RuleError, fail } from './errors.js';
 import type { AbilityRuntime, GameMsg, Match, Player, ResolvedTarget } from './state.js';
 import { commit } from './traces.js';
 import { bodyVisible, resolveSeen } from './visibility.js';
 
 /**
- * Generic life cycle of an ability: validate -> wind-up (visible to others) -> resolve now or queue for dawn.
+ * Generic life cycle of an ability: validate -> wind-up (visible to others) -> resolve now or after a while.
  * What it *does* is entirely up to the effect handlers named by its data.
  */
 
@@ -18,18 +18,22 @@ const CANCEL_COOLDOWN = 2500;
 const START_SLACK = 0.3;
 const DRIFT = 1.35;
 
-const minRoundOf = (def: AbilityDef): number => Math.max(1, ...def.effects.map((e) => Number(e.params?.['minRound'] ?? 1)));
+/** With so few people, two blades in a row would be the whole match. */
+const TINY_TOWN = 4;
+const TINY_TOWN_FACTOR = 1.6;
+/** The host decides how often blood may flow. */
+export function cooldownOf(m: Match, def: AbilityDef): number {
+  if (!def.effects.some((e) => e.type === 'attack')) return def.cooldownMs;
+  const ms = Math.max(m.settings.rules.killCooldown * 1000, def.usesPerMatch === null ? 0 : def.cooldownMs);
+  return m.players.length <= TINY_TOWN ? ms * TINY_TOWN_FACTOR : ms;
+}
 
 export function blockedReason(m: Match, p: Player, rt: AbilityRuntime): GameMsg | null {
   const def = rt.def;
   if (!p.alive) return msg('error.dead');
-  if ((m.phase !== 'DAY' && m.phase !== 'NIGHT') || !def.phases.includes(m.phase)) {
-    return msg(def.phases.length === 1 ? (def.phases[0] === 'NIGHT' ? 'error.only_night' : 'error.only_day') : 'error.not_now');
-  }
-  if (m.round < minRoundOf(def)) return msg('error.too_early', { round: minRoundOf(def) });
+  if (!isRoaming(m)) return msg('error.not_now');
   if (def.usesPerMatch !== null && rt.usedMatch >= def.usesPerMatch) return msg('error.no_uses_match');
-  if (def.usesPerPhase !== null && rt.usedPhase >= def.usesPerPhase) return msg('error.no_uses_phase');
-  if (p.detainedUntil > m.now) return msg('error.detained');
+  if (p.detainedUntil > m.now || p.trappedUntil > m.now) return msg('error.detained');
   return null;
 }
 
@@ -37,7 +41,6 @@ export function abilityStates(m: Match, p: Player): AbilityState[] {
   return p.abilities.map((rt) => ({
     abilityId: rt.def.id,
     readyAt: rt.readyAt > m.now ? rt.readyAt : 0,
-    usesLeftPhase: rt.def.usesPerPhase === null ? null : Math.max(0, rt.def.usesPerPhase - rt.usedPhase),
     usesLeftMatch: rt.def.usesPerMatch === null ? null : Math.max(0, rt.def.usesPerMatch - rt.usedMatch),
     blocked: blockedReason(m, p, rt),
   }));
@@ -152,7 +155,7 @@ export function stepCasting(m: Match, p: Player): void {
   const def = c.ability.def;
   const t = c.target;
   const lost =
-    p.detainedUntil > m.now ||
+    p.detainedUntil > m.now || p.trappedUntil > m.now ||
     (def.targetRules.range !== null && t.player !== null && t.player !== p && !t.player.alive) ||
     (t.body !== null && (t.body.stage === 'gone' || t.body.carriedBy !== null)) ||
     inReach(m, p, def, t, (def.targetRules.range ?? 0) * DRIFT + START_SLACK) !== null;
@@ -171,9 +174,8 @@ export function stepCasting(m: Match, p: Player): void {
 
 function finishCast(m: Match, p: Player, rt: AbilityRuntime, target: ResolvedTarget): void {
   const def = rt.def;
-  rt.usedPhase++;
   rt.usedMatch++;
-  rt.readyAt = def.cooldownMs > 0 ? m.now + def.cooldownMs : 0;
+  rt.readyAt = def.cooldownMs > 0 ? m.now + cooldownOf(m, def) : 0;
   p.selfDirty = true;
   audit(m, 'ability', p.id, target.player?.id ?? null, {
     ability: def.id, body: target.body?.id, evidence: target.evidence?.id, place: target.placeId, second: target.second?.id,
@@ -186,27 +188,28 @@ function finishCast(m: Match, p: Player, rt: AbilityRuntime, target: ResolvedTar
   if (def.noise > 0) {
     const masked = m.pianoUntil !== null && m.pianoUntil.until > m.now && def.noise <= 10 && dist(m.pianoUntil.pos, p.pos) < 9;
     if (!masked) cue(m, def.noise > 20 ? 'gunshot' : 'struggle', p.pos, def.noise, def.noise > 20 ? { floor: 0.12 } : {});
-    if (def.noise > 20) m.night.shots.push({ placeName: m.world.areaAt(p.pos)?.name ?? m.map.lore.townName });
-    else if (def.noise >= 5 && !masked) m.night.struggles.push({ placeName: m.world.areaAt(p.pos)?.name ?? m.map.lore.townName });
+    const fact = { placeName: placeNameAt(m, p.pos), clock: clockAt(m) };
+    if (def.noise > 20) m.news.shots.push(fact);
+    else if (def.noise >= 5 && !masked) m.news.struggles.push(fact);
   }
   for (const effect of def.effects) {
     const h = handlerOf(effect.type);
     const ctx: EffectContext = { m, actor: p, ability: def, effect, target };
     if (blessedAgainst(m, ctx)) continue;
-    if (def.resolution === 'dawn') {
+    if (def.delayMs > 0) {
       h.queued?.(ctx);
-      m.queue.push({ actor: p, ability: def, effect, target, t: m.now - m.start, order: m.queue.length });
+      m.queue.push({ dueAt: m.now + def.delayMs, actor: p, ability: def, effect, target, t: m.now - m.start, order: m.queue.length });
     } else h.run(ctx, m.now - m.start);
   }
-  if (def.resolution === 'dawn') notify(m, p, 'info', msg('notify.wait_dawn'), { private: true, icon: def.icon });
+  if (def.delayMs > 0) notify(m, p, 'info', msg('notify.wait_report', { seconds: Math.round(def.delayMs / 1000) }), { private: true, icon: def.icon });
 }
 
 /** A blessing stops anything flagged as manipulation, whoever the author is, and the priest will feel it. */
 function blessedAgainst(m: Match, ctx: EffectContext): boolean {
   if (ctx.effect.params?.['manipulation'] !== true) return false;
-  const victim = [ctx.target.second, ctx.target.player].find((x) => x?.blessedBy);
-  if (!victim) return false;
-  victim.blessingTriggered = true;
+  const victim = [ctx.target.second, ctx.target.player].find((x) => x?.blessing);
+  if (!victim?.blessing) return false;
+  victim.blessing.triggered = true;
   notify(m, ctx.actor, 'mystery', msg('notify.blessed_against'), { private: true, icon: 'cross' });
   logBlock(m, ctx, victim);
   return true;
@@ -215,10 +218,11 @@ function logBlock(m: Match, ctx: EffectContext, victim: Player): void {
   audit(m, 'blessing_block', ctx.actor.id, victim.id, { ability: ctx.ability.id });
 }
 
-/** Everything that waited for the morning, in priority order (ties: whoever acted first). */
-export function resolveQueue(m: Match): void {
-  const queue = m.queue.sort((a, b) => a.ability.priority - b.ability.priority || a.order - b.order);
-  m.queue = [];
+/** Whatever is due by now, in order; at the same moment, by priority and then by who acted first. */
+export function stepQueue(m: Match): void {
+  if (!m.queue.some((q) => q.dueAt <= m.now)) return;
+  const queue = m.queue.filter((q) => q.dueAt <= m.now).sort((a, b) => a.dueAt - b.dueAt || a.ability.priority - b.ability.priority || a.order - b.order);
+  m.queue = m.queue.filter((q) => q.dueAt > m.now);
   for (const q of queue) {
     // The dead take their discoveries with them; poison, on the other hand, needs nobody to keep working.
     const h = handlerOf(q.effect.type);

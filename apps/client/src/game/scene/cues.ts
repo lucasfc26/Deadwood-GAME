@@ -117,6 +117,35 @@ export class CueEffects {
       case 'smoke':
         this.puffs(p.sx, p.sy - 30, depth, 22, 0xc9c2bd, 90, 2.4);
         break;
+      case 'trap':
+        this.camera.shake(0.18 * near);
+        this.ripple(p.sx, p.sy, view, 0xd8dde6, 0.7);
+        if (seen) this.puffs(p.sx, p.sy - 6, depth, 6, 0xd9b48a, 26, 0.5);
+        break;
+      case 'splash':
+        if (!seen) return;
+        for (let i = 0; i < 16; i++) {
+          this.fx.spawn({
+            frame: 'core', layer: 'world', depth: depth + 0.15, x: p.sx, y: p.sy - 40, vx: rand(-130, 130), vy: rand(-210, -60), gravity: 640, floor: p.sy + rand(-8, 16), life: rand(0.4, 0.9),
+            size: rand(6, 13), alpha: 0.9, tint: 0x9fd2f0, fadeIn: 0,
+          });
+        }
+        this.puffs(p.sx, p.sy - 50, depth, 7, 0xe8eef2, 46, 1);
+        break;
+      case 'explosion':
+        this.camera.shake(1);
+        this.ripple(p.sx, p.sy, view, 0xffb060, 1);
+        this.flashes.push({ x: p.sx, y: p.sy - 40, life: 1.6, size: 1500 });
+        for (let i = 0; i < 46; i++) {
+          const a = rand(0, 6.283);
+          const v = rand(80, 460);
+          this.fx.spawn({
+            frame: (['puff0', 'puff1', 'puff2'] as const)[i % 3]!, layer: 'glow', x: p.sx, y: p.sy - 40, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.6 - 120, drag: 2.2, life: rand(0.5, 1.3),
+            size: rand(70, 170), grow: 1.7, alpha: 0.9, tint: [0xff7a2a, 0xffb03c, 0xffe08a][i % 3]!, fadeIn: 0.03, additive: true,
+          });
+        }
+        this.puffs(p.sx, p.sy - 60, depth, 26, 0x4a3d34, 170, 3);
+        break;
       case 'thunder':
         this.mood.flash = Math.max(this.mood.flash, 0.5 + 0.5 * c.loudness);
         this.camera.shake(0.2);

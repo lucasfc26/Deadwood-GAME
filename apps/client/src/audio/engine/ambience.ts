@@ -20,8 +20,8 @@ const OFF = -120;
 /** Level in dB of every bed for a scene. Pure, so the balance can be read and tested in one place. */
 export function bedLevels(s: Scene): Record<BedId, number> {
   const rain = s.weather === 'rain' && !s.storm;
-  const windy = { clear: -12, windy: -5, dusty: -7, rain: -10 }[s.weather];
-  const calm = !rain && !s.storm;
+  const windy = { clear: -12, windy: -5, dusty: -7, rain: -10, snow: -3 }[s.weather];
+  const calm = !rain && !s.storm && s.weather !== 'snow';
   const near = Math.min(1, Math.max(0, s.nearSaloon));
   return {
     wind: s.storm ? -7 : windy + (s.night ? -1 : 0),
@@ -43,7 +43,7 @@ interface Visitor {
   wet: number;
   when(s: Scene): boolean;
 }
-const outside = (s: Scene): boolean => !s.storm && s.weather !== 'rain';
+const outside = (s: Scene): boolean => !s.storm && s.weather !== 'rain' && s.weather !== 'snow';
 const VISITORS: readonly Visitor[] = [
   { id: 'coyote', every: [38, 95], db: -9, wet: 1.2, when: (s) => s.night && outside(s) },
   { id: 'owl', every: [22, 60], db: -9, wet: 0.7, when: (s) => s.night && outside(s) },
@@ -51,7 +51,7 @@ const VISITORS: readonly Visitor[] = [
   { id: 'hawk', every: [35, 95], db: -10, wet: 1, when: (s) => !s.night && outside(s) },
   { id: 'crow', every: [30, 85], db: -11, wet: 0.6, when: (s) => !s.night && outside(s) },
   { id: 'horse', every: [32, 90], db: -8, wet: 0.5, when: (s) => !s.night && !s.storm },
-  { id: 'sign', every: [16, 45], db: -12, wet: 0.4, when: (s) => s.weather === 'windy' || s.weather === 'dusty' || s.storm },
+  { id: 'sign', every: [16, 45], db: -12, wet: 0.4, when: (s) => s.weather === 'windy' || s.weather === 'dusty' || s.weather === 'snow' || s.storm },
   { id: 'fly', every: [28, 80], db: -14, wet: 0.05, when: (s) => !s.night && outside(s) },
   { id: 'creak', every: [14, 40], db: -9, wet: 0.4, when: (s) => s.indoors },
   { id: 'chair', every: [18, 50], db: -11, wet: 0.3, when: (s) => s.indoors && s.nearSaloon > 0.4 },

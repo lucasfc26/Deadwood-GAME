@@ -4,7 +4,7 @@ import type { World } from '../../contracts.js';
 import { createWorld, generateTown } from '../../world/index.js';
 import { DeadwoodMatch } from '../engine.js';
 import { playOut, type SimHooks } from './agents.js';
-import { FAST, T0, fixtureWorld } from './fixture.js';
+import { T0, fixtureWorld } from './fixture.js';
 
 /**
  * Balance simulation, run by hand after `tsc -b packages/game-core`:
@@ -17,7 +17,6 @@ declare const process: { argv: string[] };
 type Hooks = Omit<SimHooks, 'onTick'> & { onStart?(e: DeadwoodMatch): void; onTick?(e: DeadwoodMatch, now: number): void };
 export function simulate(seed: string, players: number, mode: GameMode, hooks: Hooks = {}, frequency?: number, world: World = fixtureWorld()): { engine: DeadwoodMatch; agents: ReturnType<typeof playOut> } {
   const settings = defaultSettings(mode);
-  settings.durations = { ...FAST };
   if (frequency !== undefined) settings.events.frequency = frequency;
   const rng = new Rng(seed);
   const people = Array.from({ length: players }, (_, i) => ({ id: `pid${i}x${rng.int(1000, 9999)}`, name: `Fulano${i}`, appearance: randomAppearance(rng) }));

@@ -5,7 +5,7 @@ export type FxFrame =
   | 'dot' | 'core' | 'puff0' | 'puff1' | 'puff2' | 'streak' | 'splash' | 'leaf' | 'grain' | 'shadow' | 'ring' | 'ringSoft' | 'dash' | 'marker' | 'step'
   | 'bird0' | 'bird1' | 'bird2' | 'weed' | 'spark' | 'flash' | 'note' | 'coin' | 'shard'
   | 'sole0' | 'sole1' | 'sole2' | 'sole3' | 'sole4' | 'sole5'
-  | 'wall' | 'sack' | 'letter' | 'crate' | 'bottle' | 'bundle' | 'flowers' | 'revolver';
+  | 'wall' | 'sack' | 'letter' | 'crate' | 'bottle' | 'bundle' | 'flowers' | 'revolver' | 'bucket' | 'trapOpen' | 'trapShut' | 'flake' | 'flame0' | 'flame1' | 'flame2';
 
 type Draw = (g: CanvasRenderingContext2D, w: number, h: number) => void;
 const SCALE = 2;
@@ -18,6 +18,30 @@ const radial = (stops: readonly [number, number][]): Draw => (g, w, h) => {
   g.fillStyle = f;
   g.fillRect(0, 0, w, w);
   g.restore();
+};
+
+/** A tongue of fire, painted like the rest of the town: three flat colours, one inside the other, over a soft glow. */
+const flame = (i: 0 | 1 | 2): Draw => (g, w, h) => {
+  const tips = [[-0.24, 0.42, 0.04, 0, 0.3, 0.5], [-0.3, 0.6, -0.06, 0.06, 0.24, 0.3], [-0.2, 0.28, 0.1, 0.02, 0.32, 0.62]][i]!;
+  const halo = g.createRadialGradient(w / 2, h * 0.62, 0, w / 2, h * 0.62, w * 0.5);
+  halo.addColorStop(0, 'rgba(255,140,40,.5)');
+  halo.addColorStop(1, 'rgba(255,90,20,0)');
+  g.fillStyle = halo;
+  g.fillRect(0, 0, w, h);
+  for (const [k, colour] of [[1, '#e2481c'], [0.74, '#ff8a24'], [0.46, '#ffd45a'], [0.22, '#fff6d0']] as const) {
+    const at = (x: number, y: number): [number, number] => [w / 2 + x * w * k, h * 0.95 - (1 - y) * h * 0.9 * k];
+    g.fillStyle = colour;
+    g.beginPath();
+    g.moveTo(...at(-0.3, 0.86));
+    g.bezierCurveTo(...at(-0.46, 0.66), ...at(-0.34, 0.5), ...at(tips[0]!, tips[1]!));
+    g.bezierCurveTo(...at(-0.16, 0.52), ...at(-0.12, 0.5), ...at(-0.1, 0.44));
+    g.bezierCurveTo(...at(-0.14, 0.26), ...at(tips[2]! - 0.04, 0.14), ...at(tips[2]!, tips[3]!));
+    g.bezierCurveTo(...at(tips[2]! + 0.06, 0.2), ...at(0.18, 0.3), ...at(0.14, 0.54));
+    g.bezierCurveTo(...at(0.2, 0.52), ...at(0.24, 0.5), ...at(tips[4]!, tips[5]!));
+    g.bezierCurveTo(...at(0.42, 0.6), ...at(0.44, 0.76), ...at(0.28, 0.88));
+    g.bezierCurveTo(...at(0.14, 1.02), ...at(-0.16, 1.02), ...at(-0.3, 0.86));
+    g.fill();
+  }
 };
 
 const puff = (rng: Rng): Draw => (g, w, h) => {
@@ -190,6 +214,31 @@ export function bakeFxAtlas(): BakedAtlas {
       }
     })],
     ['revolver', 64, 40, item((g) => { shape(g, '#7a4a2a', 'M8 16 L20 15 L18 24 L12 37 L3 34 L8 24 Z'); shape(g, '#59606b', 'M10 9 H60 V15 H36 V21 H18 V16 H10 Z'); shape(g, '#8a929e', 'M20 8 H35 V19 H20 Z'); })],
+    ['bucket', 48, 54, item((g) => {
+      shape(g, '#8a5f38', 'M7 18 H41 L36 50 H12 Z');
+      shape(g, '#5aa0c8', 'M7 18 C14 12 34 12 41 18 C34 24 14 24 7 18 Z');
+      shape(g, '#59606b', 'M9 28 L39 28 L38 33 L10 33 Z');
+      g.beginPath();
+      g.moveTo(7, 18);
+      g.quadraticCurveTo(24, -10, 41, 18);
+      g.stroke();
+    })],
+    // Lying on the ground, seen from the camera.
+    ['trapOpen', 84, 48, item((g) => {
+      shape(g, '#59606b', 'M6 24 C10 4 74 4 78 24 C74 44 10 44 6 24 Z M14 24 C18 36 66 36 70 24 C66 12 18 12 14 24 Z');
+      for (let i = 0; i < 7; i++) {
+        const x = 16 + i * 8;
+        shape(g, '#aab2bd', `M${x} 13 l4 9 l4 -9 Z M${x} 35 l4 -9 l4 9 Z`);
+      }
+      shape(g, '#7a828e', 'M34 24 C36 19 48 19 50 24 C48 29 36 29 34 24 Z');
+    })],
+    ['trapShut', 84, 48, item((g) => {
+      shape(g, '#59606b', 'M8 38 C14 8 70 8 76 38 L68 40 C62 20 22 20 16 40 Z');
+      for (let i = 0; i < 6; i++) shape(g, '#aab2bd', `M${17 + i * 9} 22 l4 11 l4 -11 Z`);
+      shape(g, '#7a828e', 'M6 36 H78 V42 H6 Z');
+    })],
+    ...([0, 1, 2] as const).map((i): [FxFrame, number, number, Draw, number, number] => [`flame${i}`, 104, 150, flame(i), 52, 142]),
+    ['flake', 20, 20, radial([[0, 1], [0.45, 0.95], [0.75, 0.35], [1, 0]])],
     ['bundle', 104, 52, item((g) => { shape(g, '#7c6a58', 'M6 32 C10 12 30 10 52 12 C78 10 98 18 99 32 C99 44 82 47 52 46 C24 48 8 46 6 32 Z'); shape(g, '#a88f6c', 'M30 11 L37 11 L36 47 L29 47 Z M68 11 L75 12 L75 46 L68 47 Z'); })],
   ];
 

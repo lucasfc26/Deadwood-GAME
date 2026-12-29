@@ -179,8 +179,8 @@ export class Actor {
 }
 
 /** `ActorView.carrying` -> effect frame. Unknown items look like a sack. */
-const HELD: Record<string, 'sack' | 'letter' | 'crate' | 'bottle' | 'bundle' | 'flowers'> = {
-  body: 'bundle', letter: 'letter', parcel: 'crate', sack: 'sack', flowers: 'flowers', bottle: 'bottle',
+const HELD: Record<string, 'bucket' | 'sack' | 'letter' | 'crate' | 'bottle' | 'bundle' | 'flowers'> = {
+  bucket: 'bucket', body: 'bundle', letter: 'letter', parcel: 'crate', sack: 'sack', flowers: 'flowers', bottle: 'bottle',
 };
 
 interface Corpse {

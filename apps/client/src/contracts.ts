@@ -106,7 +106,7 @@ export type MusicMood = 'menu' | 'lobby' | 'day' | 'night' | 'dawn' | 'trial' | 
 export type SfxId =
   | WorldCue['kind']
   | 'step_sand' | 'step_wood' | 'step_stone' | 'step_grass' | 'ui_hover' | 'ui_click' | 'ui_open' | 'ui_close' | 'ui_error'
-  | 'evidence' | 'paper' | 'notify' | 'private_info' | 'vote' | 'gavel' | 'heartbeat' | 'death' | 'phase_day' | 'phase_night' | 'role_reveal' | 'window';
+  | 'evidence' | 'paper' | 'notify' | 'private_info' | 'vote' | 'gavel' | 'heartbeat' | 'death' | 'phase_day' | 'phase_night' | 'role_reveal' | 'window' | 'alarm' | 'task_done';
 export interface AudioDirector {
   /** Must be called from a user gesture. Idempotent. */
   unlock(): void;
@@ -140,6 +140,8 @@ export interface GuideMark {
   distance: number;
   /** What it points at right now: the thing itself, or the way there. */
   via: 'item' | 'door' | 'exit' | 'stairs';
+  /** Interactable at the end of the way. */
+  goal: string;
 }
 export interface GameViewHooks {
   sendMove(input: MoveInput): void;
@@ -147,6 +149,8 @@ export interface GameViewHooks {
   sendAim(input: AimInput): void;
   reload(): void;
   interact(cmd: Omit<InteractCmd, 'nonce'>): void;
+  /** Calls the town to the body. */
+  report(bodyId: string): void;
   useAbility(cmd: Omit<AbilityCmd, 'nonce'>): void;
   onHover(target: HoverTarget | null): void;
   /** Where the prompt of the current target hangs. Called on every frame, so it must not go through React. */

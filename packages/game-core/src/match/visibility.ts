@@ -1,4 +1,4 @@
-import type { ActorView, BodyView, FootprintView, Snapshot } from '@deadwood/protocol';
+import type { ActorView, BodyView, FootprintView, Snapshot, TrapView } from '@deadwood/protocol';
 import { SIM, type AnimId, type InteractKind, type WorldPos } from '@deadwood/shared';
 import { dist, round2 } from './core.js';
 import { isResting } from './places.js';
@@ -12,13 +12,29 @@ import type { Body, Match, Player } from './state.js';
 export type Seen = 'clear' | 'silhouette';
 
 const isNight = (m: Match): boolean => m.phase === 'NIGHT';
+/** Dusk and daybreak take this long. */
+const TWILIGHT_MS = 8000;
+/** 0 in full daylight, 1 in the dead of night. */
+function darkness(m: Match): number {
+  const f = Math.min(1, (m.now - m.phaseStartedAt) / TWILIGHT_MS);
+  return isNight(m) ? f : m.phase === 'DAY' && m.round > 1 ? 1 - f : 0;
+}
 /** The trial is held face to face: no fog, no wall and no furniture hides a participant. */
 export const isTrial = (m: Match): boolean => m.phase === 'DISCUSSION' || m.phase === 'VOTING' || m.phase === 'RESOLUTION';
 
+const LEAST_SIGHT = 3;
+/** Snow blinds everybody; without lamps, only those who planned it know their way. */
+function crisisSight(m: Match, p: Player): number {
+  const c = m.crisis;
+  if (c?.kind === 'storm' && m.now >= c.strikesAt) return 0.6;
+  return c?.kind === 'lights' && p.faction !== 'GANG' ? 0.5 : 1;
+}
+
 export function sightOf(m: Match, p: Player): number {
   if (!p.alive && m.settings.rules.ghosts) return SIM.DAY_SIGHT;
-  const base = isNight(m) ? SIM.NIGHT_SIGHT + ((p.items.get('lantern') ?? 0) > 0 ? 2 : 0) : m.phase === 'DAWN' ? 11 : SIM.DAY_SIGHT;
-  return Math.max(3.6, base * m.sightFactor);
+  const night = SIM.NIGHT_SIGHT + ((p.items.get('lantern') ?? 0) > 0 ? 2 : 0);
+  const base = SIM.DAY_SIGHT + (night - SIM.DAY_SIGHT) * darkness(m);
+  return Math.max(LEAST_SIGHT, base * m.sightFactor * crisisSight(m, p));
 }
 
 /** Bright enough to notice small things on the ground. */
@@ -45,7 +61,7 @@ export function perceive(m: Match, viewer: Player, other: Player): Seen | null {
   if (other.hidden && d > 1.3) return null;
   const sight = sightOf(m, viewer);
   if (!isNight(m)) return d <= sight && sees(m, viewer, other) ? 'clear' : null;
-  const shape = Math.max(sight, SIM.NIGHT_SILHOUETTE * m.sightFactor);
+  const shape = Math.max(sight, SIM.NIGHT_SILHOUETTE * m.sightFactor * crisisSight(m, viewer));
   if (d > shape || !sees(m, viewer, other)) return null;
   if (d <= sight) return 'clear';
   // Lamplight gives faces back: fully lit people are recognised as far as shapes are.
@@ -76,10 +92,10 @@ export function resolveSeen(m: Match, viewer: Player, id: string): { player: Pla
 
 const INTERACT_ANIM: Partial<Record<InteractKind, AnimId>> = {
   door: 'open_door', window: 'open_door', stairs: 'walk', sit: 'sit', documents: 'inspect', archive: 'inspect', wanted_board: 'inspect',
-  read_notice: 'inspect', grave: 'inspect', ticket: 'talk', mailbox: 'open_door',
+  read_notice: 'inspect', grave: 'inspect', ticket: 'talk', mailbox: 'open_door', untrap: 'inspect',
 };
 export function animOf(m: Match, p: Player): AnimId {
-  if (!p.alive) return 'idle';
+  if (!p.alive) return p.interacting ? 'interact' : 'idle';
   if (p.gesture && p.gesture.until > m.now) return p.gesture.anim;
   if (p.casting) return p.casting.ability.def.anim;
   if (p.interacting?.item.kind === 'pray') return isResting(p) ? 'sit' : 'inspect';
@@ -99,8 +115,9 @@ export function bodyVisible(m: Match, viewer: Player, body: Body): 'known' | 'un
   return d <= 3.2 || (lit && d <= sight * 0.6) || body.finders.has(viewer.id) ? 'known' : 'unknown';
 }
 
+const inHand = (m: Match, p: Player): string | undefined => (!p.alive ? undefined : p.carriedBody ? 'body' : p.carrying && p.carrying.until > m.now ? p.carrying.item : undefined);
 function actorView(m: Match, p: Player, id: string, seen: ActorView['seen']): ActorView {
-  const carrying = p.alive ? (p.carriedBody ? 'body' : p.carrying && p.carrying.until > m.now ? p.carrying.item : undefined) : undefined;
+  const carrying = inHand(m, p);
   // Others see the body, which rests on the seat or in the hideout.
   const rest = isResting(p) ? p.rest : null;
   const at = rest ?? { x: p.pos.x, y: p.pos.y, facing: p.facing };
@@ -139,14 +156,31 @@ export function buildSnapshot(m: Match, v: Player): Snapshot {
     v.losAt = m.tickNo + 1;
     v.doorsSeen = ghost ? [...m.openDoors] : visibleDoors(m, v, sight);
   }
-  const busyUntil = Math.max(v.casting?.endsAt ?? 0, v.interacting?.endsAt ?? 0);
+  // What has no end of its own (a job, a valve) shows elsewhere; Infinity would not survive the trip either.
+  const busyUntil = Math.max(v.casting?.endsAt ?? 0, v.interacting && Number.isFinite(v.interacting.endsAt) ? v.interacting.endsAt : 0);
+  const holding = inHand(m, v);
   const snap: Snapshot = {
     tick: m.tickNo, t: m.now, ack: v.input.seq,
-    you: { x: round2(v.pos.x), y: round2(v.pos.y), level: v.pos.level, facing: v.facing, anim: animOf(m, v), frozen: v.frozen || (!v.alive && !ghost), busyUntil, ...(v.rest && isResting(v) ? { rest: { ...v.rest, x: round2(v.rest.x), y: round2(v.rest.y) } } : {}) },
+    you: { x: round2(v.pos.x), y: round2(v.pos.y), level: v.pos.level, facing: v.facing, anim: animOf(m, v), frozen: v.frozen || v.trappedUntil > m.now || (!v.alive && !ghost), busyUntil, ...(v.rest && isResting(v) ? { rest: { ...v.rest, x: round2(v.rest.x), y: round2(v.rest.y) } } : {}), ...(holding ? { carrying: holding } : {}) },
     actors, bodies, openDoors: v.doorsSeen, sight: round2(sight),
   };
+  const traps = visibleTraps(m, v, ghost, sight);
+  if (traps.length > 0) snap.traps = traps;
   if ((m.tickNo + v.seat) % 10 === 0) snap.footprints = visibleFootprints(m, v, ghost ? 12 : Math.min(sight, 12));
   return snap;
+}
+
+/** How close one must be to notice a snare in the dust. */
+const TRAP_NOTICED = 2;
+export const ownTrap = (m: Match, p: Player, by: string): boolean =>
+  by === p.id || (p.faction === 'GANG' && m.settings.rules.gangKnowsAllies);
+function visibleTraps(m: Match, v: Player, ghost: boolean, sight: number): TrapView[] {
+  return m.traps.flatMap((t) => {
+    const yours = ownTrap(m, v, t.by);
+    const near = t.pos.level === v.pos.level && dist(t.pos, v.pos) <= (t.victim ? sight : TRAP_NOTICED);
+    const seen = ghost || yours || (near && m.world.lineOfSight(v.pos, t.pos, m.doorOpen));
+    return seen ? [{ id: t.id, x: round2(t.pos.x), y: round2(t.pos.y), level: t.pos.level, yours, sprung: t.victim !== null }] : [];
+  });
 }
 
 function visibleDoors(m: Match, v: Player, sight: number): string[] {

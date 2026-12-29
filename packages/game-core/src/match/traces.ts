@@ -11,7 +11,7 @@ const STRIDE = 0.85;
 const MAX_FOOTPRINTS = 1200;
 /** How long a print lasts on each ground, in ms. Absent = leaves none. */
 const TRACK_LIFE: Partial<Record<Terrain, number>> = { sand: 80000, dirt: 65000, mud: 140000, grass: 28000, gravel: 14000, road: 45000 };
-const WEATHER_LIFE = { clear: 1, windy: 0.6, dusty: 0.5, rain: 0.55 } as const;
+const WEATHER_LIFE = { clear: 1, windy: 0.6, dusty: 0.5, rain: 0.55, snow: 0.2 } as const;
 
 export function leaveFootprint(m: Match, p: Player): void {
   if (dist(p.pos, p.lastStep) < STRIDE) return;

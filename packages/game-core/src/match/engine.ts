@@ -2,10 +2,12 @@ import { COSMETICS_BY_ID, ROLES_BY_ID } from '@deadwood/game-data';
 import type { Ack, GameResult, GameStart, MoveInput, PhaseInfo, Snapshot } from '@deadwood/protocol';
 import { ANIMS, Rng, SIM, type AnimId, type PlayerId, type WorldPos } from '@deadwood/shared';
 import type { AuditEntry, MatchCommand, MatchEngine, MatchOptions, Outbound, World } from '../contracts.js';
-import { stepCasting, useAbility } from './abilities.js';
+import { stepCasting, stepQueue, useAbility } from './abilities.js';
 import { dropBody, discoverBodies } from './bodies.js';
 import { say } from './chat.js';
-import { audit, msg, notify, record, round2, send } from './core.js';
+import { stepCrisis, sabotage } from './crisis.js';
+import { stepTraps, TRAPS_EACH } from './traps.js';
+import { audit, isRoaming, msg, notify, record, round2, send } from './core.js';
 import { RuleError, fail } from './errors.js';
 import { stepEvents } from './events.js';
 import { collectClues, shareEvidence } from './evidence.js';
@@ -13,11 +15,11 @@ import { initGoals, refreshTargets } from './goals.js';
 import { eavesdrop, startInteraction, stepInteraction } from './interact.js';
 import { stepMovement } from './movement.js';
 import { phaseInfo, selfState, startPayload } from './payloads.js';
-import { broadcastPhase, broadcastPlayers, emptyNight, flushThefts, startPreparation, stepPhase, stepVictory } from './phases.js';
+import { broadcastPhase, broadcastPlayers, callMeeting, flushThefts, noNews, startPreparation, stepPhase, stepTimers, stepVictory } from './phases.js';
 import { assignRoles, ensureHeirloom, runtimeOf } from './roster.js';
 import type { Match, Player } from './state.js';
 import { fadeFootprints } from './traces.js';
-import { accuse, broadcastTrial, castVote, endDefense, removeFromTrial } from './trial.js';
+import { accuse, broadcastTrial, castVote, endDefense, removeFromTrial, reportable } from './trial.js';
 import { buildSnapshot, isTrial, perceive } from './visibility.js';
 
 const SEAT_COLORS = ['#c0392b', '#2e86c1', '#28a06a', '#d4a017', '#8e44ad', '#d9772b', '#17a2a2', '#c2528b', '#7f8c3a', '#5d6d9e', '#a0522d', '#4b4b4b'];
@@ -86,6 +88,17 @@ export class DeadwoodMatch implements MatchEngine {
           break;
         case 'ability':
           useAbility(m, p, cmd.data);
+          break;
+        case 'report': {
+          const victim = reportable(m, p, cmd.data.bodyId);
+          if (m.winners) fail('error.not_now');
+          record(m, 3, msg('timeline.reported', { name: p.name, victim: victim.name }), [p.id, victim.id], p.pos);
+          callMeeting(m, { kind: 'body', by: p.id });
+          break;
+        }
+        case 'sabotage':
+          if (m.winners) fail('error.not_now');
+          sabotage(m, p, cmd.data.kind);
           break;
         case 'accuse':
           accuse(m, p, cmd.data.targetId);
@@ -182,12 +195,17 @@ function step(m: Match): void {
   for (const p of m.players) {
     if (!p.connected && !p.left && p.disconnectedAt !== null && m.now - p.disconnectedAt >= m.settings.rules.reconnectSeconds * 1000) leaveTown(m, p);
   }
-  if (m.events.length > 0 && stepEvents(m)) broadcastPhase(m);
+  if (m.events.length > 0 && isRoaming(m) && stepEvents(m)) m.phaseDirty = true;
   for (const p of m.players) {
     stepMovement(m, p);
     if (!p.alive) continue;
     stepCasting(m, p);
     stepInteraction(m, p);
+  }
+  if (isRoaming(m) && !m.winners) {
+    stepTraps(m);
+    stepQueue(m);
+    stepCrisis(m);
   }
   // A kill or a door may have changed what is visible since the start of the tick.
   m.losCache.clear();
@@ -199,6 +217,7 @@ function step(m: Match): void {
   if (m.now >= m.nextSampleAt) sample(m);
   stepVictory(m);
   stepPhase(m);
+  if (m.phaseDirty) broadcastPhase(m);
   flushSelf(m);
 }
 
@@ -206,6 +225,7 @@ function everySecond(m: Match): void {
   fadeFootprints(m);
   eavesdrop(m);
   flushThefts(m);
+  if (isRoaming(m)) stepTimers(m);
   for (const p of m.players) {
     if (p.detainedUntil > 0 && p.detainedUntil <= m.now) {
       p.detainedUntil = 0;
@@ -241,6 +261,7 @@ function leaveTown(m: Match, p: Player): void {
   dropBody(m, p);
   p.casting = null;
   p.interacting = null;
+  p.trappedUntil = 0;
   p.alive = false;
   p.left = true;
   p.publiclyDead = true;
@@ -253,6 +274,8 @@ function leaveTown(m: Match, p: Player): void {
   notify(m, m.players.filter((q) => q !== p), 'event', msg('notify.left_town', { name: p.name }), { icon: 'horse' });
   ensureHeirloom(m);
   refreshTargets(m);
+  // Their unfinished work leaves with them.
+  m.phaseDirty = true;
   broadcastPlayers(m);
   if (m.trial) broadcastTrial(m);
 }
@@ -297,8 +320,9 @@ function createState(opts: MatchOptions, world: World): Match {
     interactables: new Map(map.interactables.map((i) => [i.id, i])), doors: new Map(map.doors.map((d) => [d.id, d])),
     openDoors, doorOpen: (id) => openDoors.has(id),
     bodies: [], evidence: new Map(), clues: [], placeLog: [], deeds: [], footprints: [], footprintSeq: 0, queue: [],
-    burgled: new Map(), usedShared: new Map(), breakIns: new Map(), thefts: [], tails: [], medicineStock: 2, dayStartedAt: 0, pianoUntil: null, bellReadyAt: 0,
-    trial: null, events: [], eventHistory: [], darkBuildings: new Set(), sightFactor: 1, footprintDecay: 1, night: emptyNight(),
+    burgled: new Map(), usedShared: new Map(), breakIns: new Map(), thefts: [], medicineStock: 2, pianoUntil: null, bellReadyAt: 0,
+    paused: null, crisis: null, fuse: null, sabotageReadyAt: 0, traps: [], exposed: false, ruined: false, phaseDirty: false,
+    trial: null, events: [], eventHistory: [], darkBuildings: new Set(), sightFactor: 1, footprintDecay: 1, news: noNews(0),
     shapeIds: new Map(), losCache: new Map(),
     chatLog: [], out: [], audit: [], timeline: [], phasesLog: [], tracks: new Map(), nextSampleAt: opts.now, printSalt: root.fork('prints').int(1, 0x7fffffff),
     finished: false, result: null, winners: null, curtainAt: 0,
@@ -324,7 +348,8 @@ function seatPlayers(m: Match): void {
       connected: true, disconnectedAt: null, pos, facing: 0, input: { seq: -1, dx: 0, dy: 0 }, moving: false, frozen: false,
       gesture: null, sitting: false, hidden: false, rest: null, casting: null, interacting: null, carrying: null, carriedBody: null,
       sole: soles[seat] ?? 0, dollars: 5, items: new Map(), evidence: new Set(), goal: { targetId: null, progress: 0, goal: 1, done: false },
-      errand: null, extraErrand: null, protections: [], lastPatient: null, selfProtected: 0, blessedBy: null, blessingTriggered: false, framed: 0,
+      errands: [], extraErrand: null, bells: m.settings.meetings.bells, trapsLeft: TRAPS_EACH, trapReadyAt: 0, trappedUntil: 0, chill: 0,
+      protections: [], lastPatient: null, selfProtected: 0, blessing: null, framed: null,
       detainedUntil: 0, poison: null, tailing: null, building: m.world.buildingAt(pos), lastStep: { x: pos.x, y: pos.y },
       used: new Map(), deeds: new Map(), selfDirty: true, witnessed: 0, nonces: new Map(), bucket: { tokens: RATE.burst, at: m.now },
       chatBucket: { tokens: CHAT_RATE.burst, at: m.now }, losAt: 0, doorsSeen: [], sitSince: 0,

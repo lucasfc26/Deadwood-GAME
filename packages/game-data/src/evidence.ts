@@ -30,6 +30,9 @@ export const EVIDENCE_TEMPLATES = {
   scene_vial: t('poison', 'found', 0.7),
   scene_look: t('investigation', 'job', 0.65, ['look']),
   scene_drag: t('blood', 'job', 0.7),
+  scene_escape: t('footprint', 'job', 0.7),
+  scene_fuel: t('object', 'found', 0.6, ['sole']),
+  trap_scrap: t('object', 'found', 0.6, ['cloth']),
   break_in: t('object', 'found', 0.6, ['sole']),
   // Professional readings
   autopsy: t('body_report', 'job', 0.85),

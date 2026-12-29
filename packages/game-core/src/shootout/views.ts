@@ -7,6 +7,8 @@ import { board, dist, fit, friends, msg, round2, type Hostage, type Shooter, typ
 
 export const phaseInfo = (m: Shootout): PhaseInfo => ({
   phase: m.phase, round: 1, startedAt: m.phaseStartedAt, endsAt: m.phaseEndsAt, serverNow: m.now, weather: m.weather, events: [], darkBuildings: [],
+  // High noon, for as long as it takes.
+  clock: { from: 720, to: 720 }, missions: { done: 0, total: 0 }, bellReadyAt: 0, crisis: null,
 });
 
 export const publicPlayers = (m: Shootout): PublicPlayer[] => m.players.map((p) => ({
@@ -33,7 +35,7 @@ export const selfState = (m: Shootout, p: Shooter): SelfState => ({
   faction: m.mode === 'rescue' ? (p.team === SHERIFFS ? 'TOWN' : 'GANG') : 'NEUTRAL',
   alive: !p.out,
   allies: m.players.filter((q) => q !== p && friends(p, q)).map((q) => ({ id: q.id, role: m.mode === 'rescue' ? (q.team === SHERIFFS ? 'sheriff' : 'bandit') : 'gunslinger' })),
-  objectives: objectives(m, p), abilities: [], statuses: [], inventory: [],
+  objectives: objectives(m, p), abilities: [], statuses: [], inventory: [], task: null, bells: 0,
 });
 
 export const startPayload = (m: Shootout, p: Shooter): GameStart => ({

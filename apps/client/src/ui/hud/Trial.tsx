@@ -26,6 +26,8 @@ export function TrialPanel() {
   const rules = useMatch((s) => s.settings?.voting);
   const evidence = useMatch((s) => s.evidence);
   const openPanel = useUi((s) => s.openPanel);
+  const news = useMatch((s) => s.news);
+  const openNews = useMatch((s) => s.openNews);
   const seat = useSeats();
   const now = useServerNow(250);
   const [busy, run] = useBusy();
@@ -49,7 +51,7 @@ export function TrialPanel() {
       <p className="trial-lead">
         {trial.stage === 'defense' && speaker ? t(speaking ? 'trial.lead.yourDefense' : 'trial.lead.defense', { name: speaker.player.name })
           : trial.stage === 'last_words' && speaker ? t(speaking ? 'trial.lead.yourLast' : 'trial.lead.last_words', { name: speaker.player.name })
-            : t(alive ? `trial.lead.${trial.stage}` : 'trial.lead.dead', { n: trial.accusationsLeft })}
+            : t(!alive ? 'trial.lead.dead' : trial.stage === 'gathering' ? `meeting.${trial.call.kind}` : `trial.lead.${trial.stage}`, { n: trial.accusationsLeft })}
       </p>
       <ul className={`docket ${accusing ? 'compact' : ''}`}>
         {list.map((p) => {
@@ -80,6 +82,8 @@ export function TrialPanel() {
       ) : (
         <div className="trial-foot">
           <Button size="sm" variant="dark" icon="notebook" onClick={() => openPanel('notebook')}>{t(shared ? 'trial.evidenceN' : alive ? 'trial.evidence' : 'trial.evidenceDead', { n: shared })}</Button>
+          {news ? <Button size="sm" variant="dark" icon="paper" onClick={() => openNews(true)}>{t('trial.paper')}</Button> : null}
+          {trial.stage === 'discussion' && alive ? <Button size="sm" variant={you !== null && trial.ready.includes(you) ? 'brass' : 'primary'} icon="check" busy={busy} disabled={you !== null && trial.ready.includes(you)} onClick={() => void run(() => game.command('trial:rest', {}))}>{t('trial.ready', { n: trial.ready.length, max: players.filter((p) => p.alive && p.connected).length })}</Button> : null}
           {speaking ? <Button size="sm" variant="brass" busy={busy} onClick={() => void run(() => game.command('trial:rest', {}))}>{t('trial.rest')}</Button> : null}
           <time>{formatClock(trial.stageEndsAt - now)}</time>
         </div>

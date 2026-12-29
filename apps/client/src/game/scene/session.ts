@@ -1,7 +1,7 @@
 import { bulletReach, walk, type World } from '@deadwood/game-core';
 import type { GameStart, PhaseInfo, PublicPlayer, SelfState, ShootoutState, Snapshot, TrialState, WorldCue } from '@deadwood/protocol';
 import {
-  facingFromVector, FLOORS, GUN, SHERIFFS, SIM, spreadAt, STOREY, TERRAINS, vectorFromFacing, worldToScreen, type Facing, type Level, type WorldPos,
+  facingFromVector, FLOORS, GUN, SHERIFFS, SIM, spreadAt, STOREY, TERRAINS, vectorFromFacing, worldToScreen, type Facing, type Interactable, type Level, type WorldPos,
 } from '@deadwood/shared';
 import type { AudioDirector, GameViewHooks, SfxId } from '../../contracts';
 import { QUALITY, type Stage } from '../gfx/stage';
@@ -25,6 +25,7 @@ import { Labels } from './labels';
 import { Lamps, type LightScene } from './lights';
 import { Particles } from './particles';
 import type { Wardrobe } from './skins';
+import { Troubles } from './troubles';
 import type { Town, ViewerPlace } from './town';
 
 export interface SessionOptions {
@@ -59,6 +60,7 @@ export class Session {
   private readonly interaction: Interaction;
   private readonly autopilot: Autopilot;
   private readonly cues: CueEffects;
+  private readonly troubles: Troubles;
   private readonly stance = new Stance();
   private readonly seats: Seats;
   private readonly guide: Guide;
@@ -157,10 +159,11 @@ export class Session {
     this.actors.hall = world.map.trial.center;
     this.arena = start.shootout;
     this.actors.sides = this.arena !== undefined;
+    this.troubles = new Troubles(map, this.fx);
     this.lamps = new Lamps(map, world, field, stage.lights, this.fx.region('dot'));
     this.lightScene = {
       time: 0, dtMs: 16, view: this.stage.view, mood: this.stage.mood, place: this.place, dark: this.dark, ambient: this.ambient, cut: this.stage.cutout,
-      shell: this.loaded.town.shellAlpha, x: 0, y: 0, viewer: () => this.lantern(),
+      shell: this.loaded.town.shellAlpha, lit: this.troubles.lampLit, x: 0, y: 0, viewer: () => this.lantern(),
     };
     this.labels = new Labels(stage.game);
     this.ambience = new Ambience(map, world, this.fx);
@@ -214,6 +217,9 @@ export class Session {
     const before = this.phase;
     this.phase = p;
     this.dark = new Set(p.darkBuildings);
+    this.troubles.crisis = p.crisis;
+    this.layExtras();
+    this.pickErrand();
     if (before?.phase !== p.phase) this.autopilot.cancel();
     const trial = TRIAL_PHASES.has(p.phase);
     if (!before || trial !== TRIAL_PHASES.has(before.phase)) {
@@ -233,6 +239,28 @@ export class Session {
     this.actors.local.seen = self.alive ? 'clear' : 'ghost';
     this.visionDirty = true;
   }
+  /** What a crisis asks for and the traps in sight can be used like the furniture. */
+  private layExtras(): void {
+    const sites = (this.phase?.crisis?.sites ?? []).filter((s) => s.done < s.need).map((s) => s.item);
+    const snares = this.traps.filter((t) => t.sprung).map((t): Interactable => ({ id: t.id, kind: 'untrap', x: t.x, y: t.y, level: t.level, radius: 1.6, buildingId: null, refId: null, durationMs: 1500 }));
+    this.interaction.extras = this.guide.extras = [...sites, ...snares];
+  }
+  /** What the town needs right now, wherever this player stands. null = go on with the missions. */
+  private emergency(): string | null {
+    const c = this.phase?.crisis;
+    if (!c || this.isGhost) return null;
+    if (c.kind === 'storm') return this.place.buildingId === null ? (this.guide.nearestDoor(this.pos)?.id ?? null) : null;
+    if (c.kind === 'fire' && this.carrying !== 'bucket') return this.guide.nearestOf(this.pos, 'water')?.id ?? null;
+    let best: string | null = null;
+    let min = Infinity;
+    for (const s of c.sites) {
+      if (s.done >= s.need) continue;
+      // Whoever arrives second goes to the other end.
+      const d = Math.hypot(s.item.x - this.pos.x, s.item.y - this.pos.y) + (s.held > 0 ? 100 : 0) - (s.item.id === this.errandItem ? 3 : 0);
+      if (d < min) { min = d; best = s.item.id; }
+    }
+    return best;
+  }
   /** With several places to choose from, the closest; the current one is kept until another is clearly nearer. */
   private pickErrand(): void {
     let best = Infinity;
@@ -240,10 +268,9 @@ export class Session {
     for (const o of this.self?.objectives ?? []) {
       if (o.kind !== 'errand' || o.done || !o.at) continue;
       const d = Math.hypot(o.at.x - this.pos.x, o.at.y - this.pos.y) - (o.at.itemId === this.errandItem ? 3 : 0);
-      // The story's errands come in order: only shootouts offer a choice.
-      if (d < best && (item === null || this.arena)) { best = d; item = o.at.itemId; }
+      if (d < best) { best = d; item = o.at.itemId; }
     }
-    this.errandItem = item;
+    this.errandItem = this.emergency() ?? item;
   }
   setTrial(t: TrialState | null): void {
     this.trial = t;
@@ -385,6 +412,13 @@ export class Session {
     this.serverFacing = you.facing;
     this.serverAnim = you.anim;
     this.rest = you.rest;
+    this.carrying = you.carrying;
+    const traps = s.traps ?? [];
+    this.troubles.setTraps(traps);
+    if (traps.filter((t) => t.sprung).map((t) => t.id).join() !== this.traps.filter((t) => t.sprung).map((t) => t.id).join()) {
+      this.traps = traps;
+      this.layExtras();
+    }
     this.interaction.resting = you.rest?.kind ?? null;
     if (you.busyUntil !== this.busyUntil) {
       this.busyFrom = this.serverNow();
@@ -397,6 +431,8 @@ export class Session {
     this.actors.applySnapshot(s);
   }
 
+  private carrying: string | undefined;
+  private traps: NonNullable<Snapshot['traps']> = [];
   private mates: NonNullable<Snapshot['mates']> = [];
 
   private syncDoors(open: readonly string[]): void {
@@ -429,26 +465,34 @@ export class Session {
   };
 
   private use(id: string): void {
-    const item = this.loaded.world.map.interactables.find((i) => i.id === id);
+    // The job is on the screen: starting it again would throw away what is already done.
+    if (this.self?.task) return;
+    const item = this.guide.item(id);
     // Stairs are climbed on foot.
     if (item?.kind === 'stairs') return this.walkTo(id);
     // Holding a movement key would cancel a slow action right after it started.
-    if (!item || item.durationMs > 0) this.controls.muteHeld();
+    if (!item || item.durationMs > 0 || item.kind === 'valve' || item.kind === 'wire' || id === this.errandItem) this.controls.muteHeld();
     this.lowerGun();
     this.hooks.interact({ targetId: id });
   }
 
   interactKey(): void {
     const c = this.interaction.current;
-    if (this.interaction.targeting || !c || c.kind !== 'interactable') return;
+    if (this.interaction.targeting || !c) return;
+    if (c.kind === 'body') return this.reportBody(c.id, c.inRange);
+    if (c.kind !== 'interactable') return;
     if (c.inRange) {
       this.autopilot.cancel();
       this.use(c.id);
     } else this.walkTo(c.id);
   }
 
+  private reportBody(id: string, inRange: boolean): void {
+    if (this.interaction.reports && inRange) this.hooks.report(id);
+  }
+
   private walkTo(id: string): void {
-    const item = this.loaded.world.map.interactables.find((i) => i.id === id);
+    const item = this.guide.item(id);
     if (item) this.autopilot.goUse(this.predictor.position, item);
   }
 
@@ -481,6 +525,7 @@ export class Session {
         return;
       }
     }
+    if (button === 0 && c?.kind === 'body' && c.inRange && this.controls.pointerX >= 0) return this.reportBody(c.id, true);
     if (this.predictor.isFrozen || (this.isGhost && !this.rules.ghosts)) return;
     const stairs = this.stairsUnder(x, y);
     if (stairs) return this.walkTo(stairs);
@@ -573,6 +618,8 @@ export class Session {
     this.fx.update(dt, this.time);
     this.actors.update(dt, begin, this.clock, mood.grade, this.options.shadows && !inside, this.time, this.isVeiled, this.inPlainView, this.onStep, this.ambience.standing);
 
+    this.troubles.update(dt, this.time, this.serverNow(), view, this.place, mood.wind);
+
     emitAura(this.fx, local, dt / 1000);
     for (const a of this.actors.visible()) emitAura(this.fx, a, dt / 1000);
 
@@ -640,7 +687,7 @@ export class Session {
     if (this.aimFrom !== null) a.facing = facingFromVector(Math.cos(this.aimAngle), Math.sin(this.aimAngle));
     const server = this.serverAnim;
     const carrying = server === 'carry';
-    a.carrying = carrying ? 'body' : undefined;
+    a.carrying = this.carrying;
     const still = this.aimFrom !== null ? 'vote' : server === 'walk' ? 'idle' : server;
     a.play(walking ? (carrying ? 'carry' : 'walk') : still, dt);
   }
@@ -725,18 +772,21 @@ export class Session {
 
   private pick(): void {
     if (this.arena) this.interaction.people = [...this.hostagesAtHand()];
+    const roaming = this.phase?.phase === 'DAY' || this.phase?.phase === 'NIGHT';
+    this.interaction.reports = roaming && !this.arena && !this.isGhost;
+    this.interaction.unfinished = this.isGhost ? new Set((this.self?.objectives ?? []).flatMap((o) => (o.kind === 'errand' && !o.done && o.at ? [o.at.itemId] : []))) : null;
     this.interaction.update(
       this.pos, vectorFromFacing(this.actors.local.facing), this.actors, this.stage.view,
       { x: this.controls.pointerX, y: this.controls.pointerY, at: this.controls.pointerAt }, performance.now(),
-      this.predictor.isFrozen || this.isGhost || this.busyUntil > this.serverNow(),
+      this.predictor.isFrozen || (this.isGhost && (!this.rules.ghosts || !roaming)) || this.busyUntil > this.serverNow() || this.self?.task != null,
     );
     this.interaction.mark(this.pos, this.actors);
   }
 
   /** Chooses the landmark to point at. The arrow follows it on every frame; the choice can wait a few. */
   private lookAhead(): void {
-    if (this.arena) this.pickErrand();
-    const wanted = this.phase && ERRAND_PHASES.has(this.phase.phase) && !this.isGhost ? this.errandItem : null;
+    this.pickErrand();
+    const wanted = this.phase && ERRAND_PHASES.has(this.phase.phase) && (!this.isGhost || this.rules.ghosts) ? this.errandItem : null;
     this.lead = wanted ? this.guide.next(this.pos, wanted) : null;
     this.plotRoute();
     this.interaction.wanted = this.lead?.itemId ?? null;
@@ -769,16 +819,18 @@ export class Session {
     const p = worldToScreen(lead.x, lead.y, lead.level * STOREY + (kind ? promptHeight(kind) : 1.1));
     const w = v.width / v.dpr;
     const h = v.height / v.dpr;
-    const seen = aim(Math.round(v.toDeviceX(p.sx)) / v.dpr, Math.round(v.toDeviceY(p.sy)) / v.dpr, w, h);
-    const distance = Math.max(lead.distance, this.route.length);
+    const top = this.phase?.crisis ? 0.4 : 0.27;
+    const seen = aim(Math.round(v.toDeviceX(p.sx)) / v.dpr, Math.round(v.toDeviceY(p.sy)) / v.dpr, w, h, top);
+    // Within reach, the way round to the other side of the counter no longer matters.
+    const distance = lead.distance < 2 ? lead.distance : Math.max(lead.distance, this.route.length);
     // Out of view: point along the street, not through the houses.
     const bend = seen.turn === null ? undefined : this.route.ahead(this.pos, 1, 7).at(-1);
     if (bend) {
       const b = worldToScreen(bend.x, bend.y, lead.level * STOREY);
       const f = worldToScreen(this.pos.x, this.pos.y, lead.level * STOREY);
       const far = 1e4 / Math.max(1, Math.hypot(b.sx - f.sx, b.sy - f.sy));
-      this.hooks.onGuide({ ...aim(w / 2 + (b.sx - f.sx) * far, h / 2 + (b.sy - f.sy) * far, w, h), distance, via: lead.via });
-    } else this.hooks.onGuide({ ...seen, distance, via: lead.via });
+      this.hooks.onGuide({ ...aim(w / 2 + (b.sx - f.sx) * far, h / 2 + (b.sy - f.sy) * far, w, h, top), distance, via: lead.via, goal: this.errandItem ?? '' });
+    } else this.hooks.onGuide({ ...seen, distance, via: lead.via, goal: this.errandItem ?? '' });
   }
 
   private readonly lifted: Sprite[] = [];
@@ -793,6 +845,7 @@ export class Session {
     const decals = stage.decals.items;
     decals.length = 0;
     for (const s of ambience.shadows) decals.push(s);
+    for (const s of this.troubles.floor) decals.push(s);
     const t = this.interaction.targeting;
     if (t && t.range !== null && t.range < 14) {
       const a = actors.local;
@@ -801,6 +854,10 @@ export class Session {
       this.range.scaleX = this.range.scaleY = (t.range * 90.5) / 124;
       this.range.alpha = 0.55 + 0.2 * Math.sin(this.time * 4);
       decals.push(this.range);
+    }
+    if (this.troubles.blaze.length > 0) {
+      for (const s of this.troubles.blaze) actors.standing.push(s);
+      sortByDepth(actors.standing);
     }
     if (this.interaction.layMarker(this.marker, this.time)) decals.push(this.marker);
     if (this.lead) {
@@ -885,6 +942,7 @@ export class Session {
     glow.length = 0;
     for (const s of this.lamps.halos) glow.push(s);
     for (const f of ambience.glowing) glow.push(f.sprite);
+    for (const s of this.troubles.rooftops) glow.push(s);
     for (const s of fx.glow) glow.push(s);
     if (t && t.range !== null && t.range < 14) glow.push(this.range);
     const plot = this.interaction.hoverPlace;
@@ -1056,6 +1114,7 @@ export class Session {
     for (const a of this.actors.visible()) if (a.targetable) lights.addBlob(a.sx, a.sy - 30, 95, 80, 0.5, 0.2, 0.14);
     for (const f of this.ambience.glowing) lights.addBlob(f.sprite.x, f.sprite.y + 4, 24, 15, 0.3 * f.sprite.alpha, 0.34 * f.sprite.alpha, 0.1 * f.sprite.alpha);
     this.loaded.town.eachGlow((gx, gy, w, h, a) => lights.addBlob(gx, gy, w * 0.8, h * 0.8, 0.3 * a, 0.19 * a, 0.08 * a));
+    this.troubles.light(lights, this.time, this.place);
     this.cues.light(lights);
     lights.flushBlobs();
     lights.endLight();

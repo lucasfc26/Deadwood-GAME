@@ -6,7 +6,7 @@ Por que DEADWOOD funciona do jeito que funciona. As regras exatas estão em `GAM
 ## A ideia
 
 Um jogo de dedução social em que a noite não é uma tela preta. Todo mundo continua andando, e cada ação acontece num lugar,
-leva tempo, faz barulho e deixa marca. A discussão da manhã parte de algo que alguém viu, ouviu ou pisou, em vez de partir
+leva tempo, faz barulho e deixa marca. A discussão parte de algo que alguém viu, ouviu ou pisou, em vez de partir
 de "tenho um pressentimento".
 
 O tom é de faroeste contado por quem gosta de aumentar a história: há mortes, mas também uma mula que sabe demais.
@@ -17,20 +17,25 @@ O tom é de faroeste contado por quem gosta de aumentar a história: há mortes,
    pessoas, o balcão inventa um nome. Só o conjunto convence.
 2. **Toda ação tem resposta.** Cada habilidade tem pelo menos um contrajogo, listado junto dela.
 3. **Risco físico.** Matar exige chegar perto e parar por um instante à vista de quem estiver por ali.
-4. **Motivo para andar.** Os recados diários espalham as pessoas, criam encontros e geram álibis verificáveis. Ficar parado num
+4. **Motivo para andar.** As missões espalham as pessoas, criam encontros e geram álibis verificáveis. Ficar parado num
    canto é possível, mas é suspeito e não paga.
 5. **Morrer não é sair da mesa.** Fantasmas assistem a tudo, e quem morreu ainda vence com a facção.
 6. **O servidor sabe, o cliente recebe só o que pode saber.** O que um jogador não deveria ver nunca sai do servidor.
 
-## O ciclo
+## O ritmo
 
-O dia produz rotina, a noite produz desvios da rotina, o jornal conta metade e o julgamento briga pela outra metade. Cada fase
-alimenta a seguinte:
+O primeiro modo história era lento: dois ou três recados resolvidos em quinze segundos e, depois, minutos de espera por uma noite e um
+amanhecer com hora marcada. O modo atual troca fases por **relógios que correm juntos**:
 
-- **Dia:** recados deixam registros e recibos. Boatos circulam. Neutros começam a trabalhar.
-- **Noite:** visão curta e silhuetas anônimas. É quando os registros do dia passam a valer alguma coisa.
-- **Amanhecer:** primeiro os venenos, depois manipulações, depois informações. Quem protege age antes de quem ataca.
-- **Julgamento:** poucas acusações por pessoa, para que cada uma pese.
+- **Missões** são o relógio da Cidade. Uma barra que enche obriga o Bando a agir.
+- **Ataques** são o relógio do Bando. A espera entre eles dá tempo de fugir, avisar e comparar horários.
+- **Crises** quebram os dois. Dividem o grupo entre salvar a cidade e não ficar sozinho com quem começou o incêndio.
+- **Reuniões** começam porque alguém achou alguma coisa ou perdeu a paciência, e não porque anoiteceu.
+
+O dia e a noite continuam, sem separação: mudam a luz, a visão e o que cada testemunha consegue afirmar.
+
+**Horários** são a matéria da discussão. O jornal dá um intervalo para a morte; provas, recibos e o caderno trazem a hora exata. Uma mentira
+precisa caber nos três.
 
 ## Informação e mentira
 
@@ -38,7 +43,7 @@ A mentira é parte do jogo e tem ferramentas próprias: adulterar, incriminar, c
 
 - A prova adulterada é idêntica à verdadeira para quem a recebe. O tipo que viaja pela rede nem tem o campo que diria isso.
 - Uma prova mostrada no julgamento fica pública e congelada. Não dá para reescrever o que todos já leram.
-- Mortes ficam em segredo até o jornal, e nenhuma habilidade à distância entrega que o alvo está morto.
+- Uma morte fica em segredo até alguém avisar ou a cidade se reunir, e nenhuma habilidade à distância entrega que o alvo está morto.
 - Silhuetas trocam de identificador por observador e por noite, e a ordem em que aparecem não segue a dos assentos.
 
 ## Neutros
@@ -55,67 +60,45 @@ para não virar pista falsa.
 
 ## Procedural
 
-Da seed secreta saem, em sequências independentes, ofícios, solas, recados, eventos, boatos, redação do jornal e acasos das
+Da seed secreta saem, em sequências independentes, ofícios, solas, missões, eventos, boatos, redação do jornal e acasos das
 habilidades. Mudar um sistema não embaralha os outros, e a mesma sequência de entradas reproduz a mesma partida, byte a byte.
 Isso serve a testes, replays e investigação de denúncias.
 
 ## Conteúdo como dado
 
-Ofícios, eventos, provas, recados, conquistas e recompensas são tabelas em `packages/game-data`. O motor tem registros de
+Ofícios, eventos, provas, missões, conquistas e recompensas são tabelas em `packages/game-data`. O motor tem registros de
 verbos (efeitos, metas, efeitos de evento) e nunca pergunta qual é o ofício. As chaves de texto são um tipo do TypeScript: usar uma
 frase que não existe não compila.
 
 ## Equilíbrio
 
-Medido com agentes quase aleatórios, que andam, cumprem recados, usam habilidades e votam com base fraca nas provas. **Isto
+Medido com agentes quase aleatórios, que andam, cumprem missões, sabotam, usam habilidades e votam com base fraca nas provas. **Isto
 só detecta desequilíbrio grosseiro.** Gente de verdade conversa, mente e lembra; os números abaixo não preveem partidas reais.
 
-Medição de 28/12/2026, modo história, durações reais das fases, já com a velocidade única e o julgamento na delegacia:
+Medição de 29/12/2026, modo história, com missões, crises e reuniões por aviso:
 
-| Jogadores | Composição (Cidade/Bando/Neutros) | Partidas | Vitórias da Cidade | Margem de 95% |
-|---|---|---|---|---|
-| 4 | 2/1/1 | 120 | 40% | 32% a 49% |
-| 5 | 3/1/1 | 120 | 60% | 51% a 68% |
-| 6 | 4/1/1 | 120 | 79% | 71% a 86% |
-| 7 | 4/2/1 | 250 | 47% | 41% a 53% |
-| 8 | 4/2/2 | 120 | 66% | 57% a 74% |
-| 9 | 5/2/2 | 120 | 72% | 63% a 79% |
-| 10 | 5/3/2 | 250 | 39% | 33% a 45% |
-| 11 | 6/3/2 | 120 | 63% | 54% a 71% |
-| 12 | 7/3/2 | 120 | 73% | 65% a 80% |
-
-Na caçada, 150 partidas cada: 4/2/1 dá 49% (41% a 57%) e 5/3/2 dá 45% (37% a 53%).
-
-Outras composições, 200 partidas cada, medidas **antes** da mudança de velocidade e do julgamento na delegacia:
-
-| Jogadores | Composição | Vitórias da Cidade | Margem de 95% |
+| Jogadores | Composição (Cidade/Bando/Neutros) | Vitórias da Cidade | Duração média |
 |---|---|---|---|
-| 6 | 3/2/1 (roadmap) | 23% | 18% a 29% |
-| 7 | 4/1/2 (anterior) | 86% | 80% a 90% |
-| 10 | 6/2/2 (anterior) | 86% | 81% a 90% |
-| 10 | 5/2/3 | 78% | 72% a 83% |
+| 4 | 2/1/1 | 36% | 3,6 min |
+| 5 | 3/1/1 | 49% | 4,3 min |
+| 6 | 4/1/1 | 57% | 4,9 min |
+| 7 | 4/2/1 | 33% | 6,9 min |
+| 8 | 4/2/2 | 50% | 7,7 min |
+| 9 | 5/2/2 | 61% | 9,0 min |
+| 10 | 5/3/2 | 46% | 10,4 min |
+| 11 | 6/3/2 | 52% | 12,1 min |
+| 12 | 7/3/2 | 70% | 12,9 min |
 
-**As medições anteriores a esta não valem.** Os agentes tinham um defeito: ficavam oscilando em volta dos pontos do caminho e
-quase não chegavam a lugar algum (23 interações por partida; corrigidos, 481). Os ajustes da lista abaixo foram feitos com
-aqueles agentes.
+São 200 partidas por linha, com margem de 95% de cerca de 7 pontos. No total de 1.800, 12% acabaram com a cidade destruída e 13% tiveram os
+nomes publicados pelas missões. Mesas de oito têm de duas a três crises por partida.
 
-Com menos de 200 partidas por linha a margem é larga demais para mudar uma composição.
-
-O que foi ajustado a partir das medições:
-
-- **Sete e dez jogadores** passaram para 4/2/1 e 5/3/2, porque a Cidade vencia 86% com um fora da lei a menos.
-- **Seis jogadores** têm um fora da lei em vez de dois.
-- **Menos de três foras da lei:** só um deles é matador, para uma mesa pequena não se esvaziar antes do segundo julgamento.
-- **Veneno:** duas doses por partida em vez de três.
-- **Relíquias:** o cemitério também conta, porque depender só de cadáver fresco quase nunca bastava.
+As medições do modo antigo, com amanhecer e julgamento a cada rodada, não valem mais.
 
 Pontos em aberto:
 
-- **Dez jogadores** agora pendem para o Bando (39% para a Cidade na história, 45% na caçada). Bem menos do que os 86% de antes.
-- **Seis jogadores** ficam em 79% com um fora da lei e em 23% com dois: nenhuma das duas composições equilibra sozinha.
-- **Quatro jogadores** pendem um pouco para o Bando. Duas mortes decidem a partida.
-- **Coveiro Clandestino** vence menos que os outros neutros nas mesas de seis a oito (24% a 30%, amostras de 20 a 49
-  partidas). Condenados não deixam corpo, o que lhe tira alvos.
+- **Quatro e sete jogadores** pendem para o Bando; **nove e doze**, para a Cidade.
+- **Gente de verdade** resolve crises conversando, o que os agentes não fazem. Tempo de resolução e espera entre sabotagens são os primeiros
+  números a rever depois de partidas reais.
 
 ### Tiroteios
 

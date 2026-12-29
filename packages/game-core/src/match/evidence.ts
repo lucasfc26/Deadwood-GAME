@@ -27,7 +27,7 @@ export function makeEvidence(
   const placeName = opts.placeName ?? placeNameAt(m, pos);
   const rec: EvidenceRec = {
     id: newId(m, 'e'), template, round: m.round, clock: clockAt(m), t: m.now - m.start, placeName,
-    params: { place: placeName, ...opts.params, ...(opts.subject ? subjectParams(template, opts.subject, m.rng.evidence) : {}) },
+    params: { place: placeName, clock: clockAt(m), ...opts.params, ...(opts.subject ? subjectParams(template, opts.subject, m.rng.evidence) : {}) },
     pos: { ...pos }, subject: opts.subject?.id ?? null,
     forged: opts.forgedBy !== undefined, forgedBy: opts.forgedBy ?? null, holders: [], sharedBy: null,
     reliability: opts.reliability ?? base.reliability,

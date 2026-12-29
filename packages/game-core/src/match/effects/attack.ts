@@ -7,8 +7,8 @@ import { perceive } from '../visibility.js';
 import { flag, num, text, type EffectHandler } from './types.js';
 
 /** Uses up the first thing standing between the victim and the grave. */
-function absorb(target: Player): { sourceId: string; kind: 'medical' | 'self' | 'vest' } | null {
-  const p = target.protections.find((x) => x.charges > 0);
+function absorb(target: Player, now: number): { sourceId: string; kind: 'medical' | 'self' | 'vest' } | null {
+  const p = target.protections.find((x) => x.charges > 0 && x.until > now);
   if (p) {
     p.charges--;
     return p;
@@ -37,7 +37,7 @@ export const ATTACK_EFFECTS: Record<string, EffectHandler> = {
       if (!target?.alive) return;
       const cause = text(ctx, 'weapon') as DeathCause;
       const known = perceive(m, actor, target) === 'clear';
-      const guard = absorb(target);
+      const guard = absorb(target, m.now);
       if (guard) {
         audit(m, 'attack_blocked', actor.id, target.id, { by: guard.kind, source: guard.sourceId });
         record(m, 3, msg('timeline.attack_blocked', { name: actor.name, target: target.name }), [actor.id, target.id], target.pos);
@@ -67,12 +67,12 @@ export const ATTACK_EFFECTS: Record<string, EffectHandler> = {
       const { m, actor } = ctx;
       const target = ctx.target.player;
       if (!target?.alive || target.poison) return;
-      target.poison = { by: actor.id, dawns: num(ctx, 'dawnsToDeath', 1), felt: true };
+      const ms = num(ctx, 'ms', 50000);
+      target.poison = { by: actor.id, diesAt: m.now + ms };
       target.selfDirty = true;
-      m.night.poisoned++;
       credit(actor, 'ability_success');
       record(m, 3, msg('timeline.poisoned', { name: actor.name, target: target.name }), [actor.id, target.id], target.pos);
-      notify(m, target, 'bad', msg('notify.poisoned'), { private: true, icon: 'vial' });
+      notify(m, target, 'bad', msg('notify.poisoned', { seconds: Math.round(ms / 1000) }), { private: true, icon: 'vial' });
       notify(m, actor, 'good', msg('notify.poison_worked', { name: target.name }), { private: true, icon: 'vial' });
     },
   },

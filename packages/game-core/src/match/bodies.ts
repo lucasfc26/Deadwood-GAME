@@ -1,7 +1,7 @@
 import type { ContentKey } from '@deadwood/game-data';
 import type { PlayerId, RoleDef, WorldPos } from '@deadwood/shared';
 import { ROLES } from '@deadwood/game-data';
-import { audit, clockAt, cue, dist, living, msg, newId, notify, placeNameAt, record } from './core.js';
+import { audit, clockAt, cue, dist, living, msg, newId, notify, placeNameAt, record, shiftClock } from './core.js';
 import { dropClue, giveEvidence, makeEvidence } from './evidence.js';
 import type { Body, DeathCause, EvidenceRec, Match, Player } from './state.js';
 import { ensureHeirloom } from './roster.js';
@@ -10,6 +10,7 @@ import { bodyVisible } from './visibility.js';
 
 export function cancelActivity(p: Player): void {
   p.casting = null;
+  if (p.interacting) p.selfDirty = true;
   p.interacting = null;
   p.sitting = false;
   p.hidden = false;
@@ -26,6 +27,9 @@ export function dropBody(m: Match, p: Player): Body | null {
   return body;
 }
 
+/** What an untrained eye can tell about the hour of a death: this many town minutes to either side. */
+const GUESS_MIN = 40;
+
 /** Puts somebody out of the match and updates everything that depends on who is alive. */
 export function fell(m: Match, victim: Player, cause: DeathCause | 'prison', by: Player | null): void {
   cancelActivity(victim);
@@ -33,6 +37,7 @@ export function fell(m: Match, victim: Player, cause: DeathCause | 'prison', by:
   victim.alive = false;
   victim.poison = null;
   victim.detainedUntil = 0;
+  victim.trappedUntil = 0;
   victim.input = { ...victim.input, dx: 0, dy: 0 };
   victim.diedAt = { t: m.now - m.start, round: m.round, cause, by: by?.id ?? null };
   victim.selfDirty = true;
@@ -50,9 +55,10 @@ export function kill(m: Match, victim: Player, cause: DeathCause, by: Player | n
     stashedIn: null, clues: [], relicTaken: false, trades: tradesFor(m, victim.role),
   };
   m.bodies.push(body);
-  m.night.deaths.push(body);
+  m.news.deaths.push(body);
   if (by) leaveScene(m, body, by, cause, scene.attackerPos ?? by.pos);
   notify(m, victim, 'bad', msg(`notify.you_died_${cause}`), { private: true, icon: 'skull' });
+  if (m.settings.rules.ghosts && victim.faction === 'TOWN' && victim.errands.some((e) => !e.done)) notify(m, victim, 'info', msg('notify.ghost_work'), { private: true, icon: 'parcel' });
   return body;
 }
 
@@ -101,23 +107,31 @@ export function findBody(m: Match, p: Player, body: Body): void {
   if (p.faction !== 'GANG') body.found = true;
   notify(m, p, 'bad', msg('notify.body_found', { name: victim.name }), { private: true, icon: 'skull' });
   giveEvidence(m, p, makeEvidence(m, body.cause === 'poison' ? 'body_poison' : 'body', body.pos, {
-    params: { victim: victim.name, cause: msg(`cause.${body.cause}`) },
+    params: { victim: victim.name, cause: msg(`cause.${body.cause}`), ...deathWindow(body, GUESS_MIN) },
   }));
   if (!first) return;
   record(m, 2, msg('timeline.body_found', { name: p.name, victim: victim.name, place: body.placeName }), [p.id, victim.id], body.pos);
   if (p.faction !== 'GANG') cue(m, 'scream', body.pos, 16);
 }
 
-/** After the trial the body of a victim lies at the cemetery for one more round, then it is buried for good. */
+/** Around the hour of a death, without the exact minute being the middle of it. */
+export function deathWindow(body: Body, minutes: number): { from: string; to: string } {
+  const skew = ((body.t / 1000) % 7) / 7 - 0.5;
+  return { from: shiftClock(body.clock, -minutes + skew * minutes), to: shiftClock(body.clock, minutes + skew * minutes) };
+}
+
+/** After a meeting the dead lie at the cemetery until the next one, then they are buried for good. */
 export function advanceFunerals(m: Match): void {
   for (const b of m.bodies) {
     if (b.stage === 'wake') b.stage = 'gone';
-    else if (b.stage === 'scene' && m.byId.get(b.playerId)?.publiclyDead && b.found) layAtCemetery(m, b);
+    else if (b.stage === 'scene' && m.byId.get(b.playerId)?.publiclyDead) layAtCemetery(m, b);
   }
 }
 function layAtCemetery(m: Match, b: Body): void {
   const area = m.map.areas.find((a) => a.kind === 'cemetery') ?? m.map.buildings.find((x) => x.kind === 'cemetery')?.rect;
   b.stage = 'wake';
+  b.found = true;
+  b.stashedIn = null;
   if (b.carriedBy) {
     const carrier = m.byId.get(b.carriedBy);
     if (carrier) dropBody(m, carrier);

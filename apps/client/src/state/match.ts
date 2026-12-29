@@ -1,9 +1,10 @@
 import type {
-  ChatChannel, ChatMessage, DawnReport, GameResult, GameStart, Notification, PhaseInfo, PublicPlayer, SelfState, ShootoutStart, ShootoutState, TrialState,
+  ChatChannel, ChatMessage, GameResult, GameStart, NewsReport, Notification, PhaseInfo, PublicPlayer, SelfState, ShootoutStart, ShootoutState, TrialState,
 } from '@deadwood/protocol';
 import { isShootout, type EvidenceView, type MatchSettings } from '@deadwood/shared';
 import { create } from 'zustand';
 import type { HoverTarget } from '../contracts';
+import { jot, type Sighting } from './diary';
 import { appendChat } from './room';
 
 export interface Place {
@@ -19,6 +20,8 @@ export interface Targeting {
 }
 export interface Toast extends Notification {
   at: number;
+  /** Town clock at that moment. */
+  clock: string;
 }
 
 /** Somebody fell in a shootout. */
@@ -44,8 +47,11 @@ export interface MatchStore {
   chat: ChatMessage[];
   unread: number;
   trial: TrialState | null;
-  dawn: DawnReport | null;
-  dawnOpen: boolean;
+  /** The extra edition of the last meeting, and whether it is unfolded. */
+  news: NewsReport | null;
+  newsOpen: boolean;
+  /** Who was seen where and when, noted down on its own. */
+  diary: readonly Sighting[];
   /** Everything told so far, newest last; the live toasts are the recent ones. */
   log: Toast[];
   result: GameResult | null;
@@ -70,9 +76,10 @@ export interface MatchStore {
   seeEvidence(): void;
   addChat(m: ChatMessage): void;
   readChat(): void;
-  notify(n: Notification, at: number): void;
-  setDawn(dawn: DawnReport): void;
-  openDawn(open: boolean): void;
+  notify(n: Notification, at: number, clock: string): void;
+  setNews(news: NewsReport): void;
+  openNews(open: boolean): void;
+  jot(seen: readonly { playerId: string; place: string | null }[], round: number, clock: string): void;
   setResult(result: GameResult): void;
   setPlace(place: Place | null): void;
   setHover(hover: HoverTarget | null): void;
@@ -85,7 +92,7 @@ export interface MatchStore {
 
 const EMPTY = {
   matchId: null, townSeed: null, settings: null, you: null, players: [], phase: null, self: null, evidence: [],
-  freshEvidence: new Set<string>(), chat: [], unread: 0, trial: null, dawn: null, dawnOpen: false, log: [], result: null,
+  freshEvidence: new Set<string>(), chat: [], unread: 0, trial: null, news: null, newsOpen: false, diary: [], log: [], result: null,
   place: null, hover: null, targeting: null, revealSeen: false, loading: null, shootout: null, falls: [],
 } satisfies Partial<MatchStore>;
 
@@ -108,9 +115,8 @@ export const useMatch = create<MatchStore>()((set) => ({
   reset: () => set(EMPTY),
   setPhase: (phase) => set((s) => ({
     phase,
-    targeting: null,
-    // The paper must never cover the trial: accusations open right after dawn.
-    dawnOpen: s.dawnOpen && phase.phase === 'DAWN',
+    // The same phase is told again whenever a mission ends or a crisis moves on.
+    ...(s.phase?.phase === phase.phase ? {} : { targeting: null, newsOpen: false }),
   })),
   setPlayers: (players) => set({ players }),
   setSelf: (self) => set({ self }),
@@ -126,10 +132,12 @@ export const useMatch = create<MatchStore>()((set) => ({
   seeEvidence: () => set((s) => (s.freshEvidence.size ? { freshEvidence: new Set<string>() } : s)),
   addChat: (m) => set((s) => ({ chat: appendChat(s.chat, m), unread: m.fromId === s.you ? s.unread : s.unread + 1 })),
   readChat: () => set((s) => (s.unread ? { unread: 0 } : s)),
-  notify: (n, at) => set((s) => (s.log.some((x) => x.id === n.id) ? s : { log: [...s.log, { ...n, at }].slice(-80) })),
-  setDawn: (dawn) => set({ dawn, dawnOpen: true }),
-  openDawn: (dawnOpen) => set({ dawnOpen }),
-  setResult: (result) => set({ result, targeting: null, hover: null, dawnOpen: false }),
+  notify: (n, at, clock) => set((s) => (s.log.some((x) => x.id === n.id) ? s : { log: [...s.log, { ...n, at, clock }].slice(-80) })),
+  // Never unfolded by itself: it would cover the accusations.
+  setNews: (news) => set({ news, newsOpen: false }),
+  openNews: (newsOpen) => set({ newsOpen }),
+  jot: (seen, round, clock) => set((s) => { const diary = jot(s.diary, seen, round, clock); return diary === s.diary ? s : { diary }; }),
+  setResult: (result) => set({ result, targeting: null, hover: null, newsOpen: false }),
   setPlace: (place) => set({ place }),
   setHover: (hover) => set((s) => (sameHover(s.hover, hover) ? s : { hover })),
   setTargeting: (targeting) => set({ targeting }),

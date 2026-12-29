@@ -1,4 +1,4 @@
-import type { AnimId, FactionId, GameMode, Msg, RoleId, TownEventId } from './ids.js';
+import type { AnimId, FactionId, GameMode, Msg, RoleId, SabotageId, TownEventId } from './ids.js';
 import type { MapSize } from './town-size.js';
 import { isShootout, type ShootoutSettings } from './shootout.js';
 
@@ -23,7 +23,6 @@ export const SIM = {
 export const minPlayersOf = (mode: GameMode): number => (isShootout(mode) ? SIM.MIN_SHOOTERS : SIM.MIN_PLAYERS);
 
 export type TargetKind = 'none' | 'player' | 'body' | 'evidence' | 'place' | 'player_text' | 'two_players';
-export type AbilityPhase = 'DAY' | 'NIGHT';
 
 /**
  * Data-driven ability. The engine never branches on a role id: `effects` are interpreted by a registry of effect
@@ -34,7 +33,6 @@ export interface AbilityDef {
   nameKey: string;
   descKey: string;
   icon: string;
-  phases: AbilityPhase[];
   target: TargetKind;
   targetRules: {
     /** Tiles; null = remote. */
@@ -46,11 +44,12 @@ export interface AbilityDef {
   /** Wind-up; the use is cancelled when the target leaves range or the user is detained. */
   castMs: number;
   cooldownMs: number;
+  /** Not before this long after the match starts. A shorter pause also follows every meeting. */
+  warmupMs: number;
   /** null = unlimited. */
-  usesPerPhase: number | null;
   usesPerMatch: number | null;
-  /** instant: applied when the cast ends. dawn: queued and resolved at DAWN by priority. */
-  resolution: 'instant' | 'dawn';
+  /** How long after the use its effect comes. 0 = at once. */
+  delayMs: number;
   /** Lower resolves first (protections < manipulations < kills < information). */
   priority: number;
   anim: AnimId;
@@ -94,7 +93,6 @@ export interface MatchSettings {
     preparation: number;
     day: number;
     night: number;
-    dawn: number;
     discussion: number;
     /** Per accused. */
     defense: number;
@@ -117,8 +115,28 @@ export interface MatchSettings {
     ghosts: boolean;
     gangKnowsAllies: boolean;
     reconnectSeconds: number;
-    /** Hard stop: after this many rounds the leading condition decides. */
+    /** Hard stop: after this many days the leading condition decides. */
     maxRounds: number;
+    /** Seconds between two attacks by the same person. */
+    killCooldown: number;
+  };
+  missions: {
+    perPlayer: number;
+    /** The newspaper names the outlaws once the town has finished everything. */
+    reveal: boolean;
+  };
+  sabotage: {
+    enabled: SabotageId[];
+    /** Seconds the gang waits between two crises. */
+    cooldown: number;
+    /** Seconds the town has to deal with one. */
+    seconds: number;
+  };
+  meetings: {
+    /** Times each person may ring the bell. */
+    bells: number;
+    /** Seconds before the bell can be rung, at the start and after every meeting. */
+    cooldown: number;
   };
   map: MapSize;
   /** null = use the default table for the player count. Otherwise the gang and the neutrals are as given and the town is everybody else. */
@@ -143,7 +161,7 @@ export interface EvidenceView {
   /** How it was obtained. */
   origin: Msg;
   text: Msg;
-  /** Round number and in-game clock ("22:40"). */
+  /** Day and in-game clock ("22:40"). */
   round: number;
   clock: string;
   placeName: string;

@@ -1,11 +1,11 @@
 import type { ObjectiveState } from '@deadwood/protocol';
 import { ERRAND_DEFS, type ContentKey, type ErrandDef } from '@deadwood/game-data';
-import type { InteractKind, Interactable, PlaceKind } from '@deadwood/shared';
+import type { InteractKind, Interactable, PlaceKind, TaskKind } from '@deadwood/shared';
 import { audit, buildingName, credit, living, msg, notify, pay, placeNameAt } from './core.js';
 import { giveEvidence, makeEvidence } from './evidence.js';
 import type { Errand, Match, Player } from './state.js';
 
-/** Public chores: a reason to be somewhere, some pay, and a dated paper trail. */
+/** The missions: a reason to be somewhere, some pay, and a dated paper trail. */
 
 function placesOf(m: Match, kinds: readonly PlaceKind[]): { id: string; name: string; items: Interactable[] }[] {
   const out: { id: string; name: string; items: Interactable[] }[] = [];
@@ -19,7 +19,7 @@ function placesOf(m: Match, kinds: readonly PlaceKind[]): { id: string; name: st
   }
   return out;
 }
-const NOT_WORK = new Set<InteractKind>(['door', 'window', 'stairs', 'hide', 'vault']);
+const NOT_WORK = new Set<InteractKind>(['door', 'window', 'stairs', 'hide', 'vault', 'ring_bell']);
 
 function planStep(m: Match, step: ErrandDef['steps'][number]): Errand['steps'][number] | null {
   const places = m.rng.errands.shuffle(placesOf(m, step.place));
@@ -44,24 +44,52 @@ function planErrand(m: Match, def: ErrandDef): Errand | null {
   };
 }
 
+/** Everybody's list for the whole match, no mission twice in the same one. The gang gets one too: it needs the alibi. */
 export function assignErrands(m: Match): void {
-  let deck = m.rng.errands.shuffle(ERRAND_DEFS);
-  for (const p of living(m)) {
-    p.errand = null;
-    for (let tries = 0; tries < ERRAND_DEFS.length && !p.errand; tries++) {
-      if (deck.length === 0) deck = m.rng.errands.shuffle(ERRAND_DEFS);
-      p.errand = planErrand(m, deck.pop() as ErrandDef);
+  for (const p of m.players) {
+    p.errands = [];
+    for (const def of m.rng.errands.shuffle(ERRAND_DEFS)) {
+      if (p.errands.length >= m.settings.missions.perPlayer) break;
+      const plan = planErrand(m, def);
+      if (plan) p.errands.push(plan);
     }
     p.selfDirty = true;
   }
+}
+
+/** Only what the town does brings the match closer to its end. The dead go on working, where the rules allow ghosts. */
+export const countsForTown = (m: Match, p: Player): boolean => p.faction === 'TOWN' && !p.left && (!p.publiclyDead || m.settings.rules.ghosts);
+export function missionProgress(m: Match): { done: number; total: number } {
+  let done = 0;
+  let total = 0;
+  for (const p of m.players) {
+    if (!countsForTown(m, p)) continue;
+    total += p.errands.length;
+    done += p.errands.filter((e) => e.done).length;
+  }
+  return { done, total };
+}
+export function missionsComplete(m: Match): boolean {
+  const { done, total } = missionProgress(m);
+  return total > 0 && done === total;
+}
+
+/** The mission that is waiting for this very thing, if any. */
+export function jobAt(p: Player, item: Interactable): { errand: Errand; task: TaskKind } | null {
+  for (const errand of [...p.errands, ...(p.extraErrand ? [p.extraErrand] : [])]) {
+    const step = errand.steps[errand.progress];
+    const task = errand.def.steps[errand.progress]?.task;
+    if (!errand.done && task && step?.item.id === item.id) return { errand, task };
+  }
+  return null;
 }
 
 /** The race of the 'wanted' event: read the poster, then follow it. */
 export function assignManhunt(m: Match, eventId: string, dollars: number): boolean {
   const def: ErrandDef = {
     id: 'manhunt', dollars,
-    steps: [{ place: ['sheriff_office'], interact: ['wanted_board', 'archive', 'documents'] },
-      { place: [m.rng.events.pick(['cemetery', 'station', 'warehouse', 'hotel', 'church'] as const)], interact: ['search', 'work', 'grave', 'documents'] }],
+    steps: [{ place: ['sheriff_office'], interact: ['wanted_board', 'archive', 'documents'], task: 'sort' },
+      { place: [m.rng.events.pick(['cemetery', 'station', 'warehouse', 'hotel', 'church'] as const)], interact: ['search', 'work', 'grave', 'documents'], task: 'dial' }],
   };
   const plan = planErrand(m, def);
   if (!plan) return false;
@@ -79,32 +107,23 @@ export function clearManhunt(m: Match): void {
   }
 }
 
-/** Called for every completed interaction. Returns true when it moved some errand forward. */
-export function progressErrands(m: Match, p: Player, item: Interactable, onManhunt: () => void): boolean {
-  let used = false;
-  for (const errand of [p.errand, p.extraErrand]) {
-    const step = errand?.steps[errand.progress];
-    if (!errand || errand.done || !step || step.item.id !== item.id) continue;
-    used = true;
-    errand.progress++;
-    p.selfDirty = true;
-    const carry = errand.def.steps[errand.progress - 1]?.carry;
-    if (carry && errand.progress < errand.steps.length) p.carrying = { item: carry, until: m.now + 60000 };
-    if (errand.progress < errand.steps.length) {
-      notify(m, p, 'info', msg('notify.errand_step', { step: stepText(errand) }), { icon: 'parcel' });
-      continue;
-    }
-    errand.done = true;
-    p.carrying = null;
-    pay(p, errand.dollars);
-    credit(p, 'errand');
-    audit(m, 'errand', p.id, null, { errand: errand.def.id });
-    notify(m, p, 'good', msg('notify.errand_done', { errand: errand.title, dollars: errand.dollars }), { icon: 'coins' });
-    // The receipt is what makes a chore an alibi.
-    giveEvidence(m, p, makeEvidence(m, 'receipt', p.pos, { subject: p, params: { errand: errand.title }, placeName: step.placeName }));
-    if (errand.eventId) onManhunt();
-  }
-  return used;
+/** The job at hand is finished: on to the next stop, or to the pay. */
+export function progressErrand(m: Match, p: Player, errand: Errand, onManhunt: () => void): void {
+  const step = errand.steps[errand.progress] as Errand['steps'][number];
+  const carry = errand.def.steps[errand.progress]?.carry;
+  errand.progress++;
+  p.selfDirty = true;
+  if (p.alive) p.carrying = carry && errand.progress < errand.steps.length ? { item: carry, until: m.now + 60000 } : null;
+  if (errand.progress < errand.steps.length) return notify(m, p, 'info', msg('notify.errand_step', { step: stepText(errand) }), { icon: 'parcel' });
+  errand.done = true;
+  pay(p, errand.dollars);
+  credit(p, 'errand');
+  audit(m, 'errand', p.id, null, { errand: errand.def.id });
+  notify(m, p, 'good', msg('notify.errand_done', { errand: errand.title, dollars: errand.dollars }), { icon: 'coins' });
+  // The receipt is what makes a chore an alibi.
+  if (p.alive && (errand.def.receipt || errand.eventId)) giveEvidence(m, p, makeEvidence(m, 'receipt', p.pos, { subject: p, params: { errand: errand.title }, placeName: step.placeName }));
+  if (errand.eventId) onManhunt();
+  else if (countsForTown(m, p)) m.phaseDirty = true;
 }
 
 const stepText = (e: Errand): ReturnType<typeof msg> => {
@@ -116,7 +135,7 @@ const whereNext = (e: Errand): Pick<ObjectiveState, 'at'> => {
   return item ? { at: { itemId: item.id, x: item.x, y: item.y, level: item.level, buildingId: item.buildingId } } : {};
 };
 export function errandObjectives(p: Player): ObjectiveState[] {
-  return [p.errand, p.extraErrand].filter((e): e is Errand => e !== null).map((e) => ({
+  return [...(p.extraErrand ? [p.extraErrand] : []), ...p.errands].map((e) => ({
     id: `errand_${e.def.id}`, kind: 'errand' as const, text: msg('errand.step', { title: e.title, step: stepText(e) }),
     progress: e.progress, goal: e.steps.length, done: e.done, ...whereNext(e),
   }));

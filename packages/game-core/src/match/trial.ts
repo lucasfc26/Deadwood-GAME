@@ -1,25 +1,28 @@
 import type { TrialState } from '@deadwood/protocol';
 import type { PlayerId } from '@deadwood/shared';
 import { facingFromVector } from '@deadwood/shared';
-import { audit, credit, cue, living, msg, notify, record, send } from './core.js';
+import { audit, credit, cue, dist, isRoaming, living, msg, notify, record, send } from './core.js';
 import { cancelActivity, dropBody } from './bodies.js';
 import { fail } from './errors.js';
 import { onVerdict } from './goals.js';
 import { imprison } from './jail.js';
-import type { Match, Player, Trial } from './state.js';
+import { bodyVisible } from './visibility.js';
+import type { Match, MeetingCall, Player, Trial } from './state.js';
 
 /**
  * The trial spans three phases: DISCUSSION (gathering, discussion, one defence per accused), VOTING (one or two
  * ballots) and RESOLUTION (last words, verdict). phases.ts owns the clock; this module owns what happens in it.
  */
-export const GATHERING_MS = 3000;
+/** Long enough to read who died and where. */
+export const GATHERING_MS = 7000;
 const MAX_CANDIDATES = 3;
+const REPORT_REACH = 3.5;
 const ALL_VOTED_GRACE_MS = 1500;
 
-export function openTrial(m: Match): void {
+export function openTrial(m: Match, call: MeetingCall): void {
   m.trial = {
     stage: 'gathering', stageEndsAt: m.now + GATHERING_MS, accusations: [], candidates: [], speakerIndex: 0, votes: new Map(), revoted: false,
-    verdict: null, condemned: null, closing: false,
+    verdict: null, condemned: null, closing: false, ready: new Set(), call,
   };
   const { seats, center } = m.map.trial;
   living(m).forEach((p) => {
@@ -32,16 +35,17 @@ export function openTrial(m: Match): void {
     p.facing = facingFromVector(center.x - seat.x, center.y - seat.y);
     p.frozen = true;
     p.carrying = null;
+    p.detainedUntil = 0;
+    p.trappedUntil = 0;
     p.selfDirty = true;
   });
+  m.traps = m.traps.filter((t) => !t.victim);
   // Without the ghost option the dead watch from the middle of the hall, and prisoners from their cell.
   if (!m.settings.rules.ghosts) for (const p of m.players) if (!p.alive && !p.cell) p.pos = { x: center.x, y: center.y, level: 0 };
   cue(m, 'bell', { x: center.x, y: center.y, level: 0 }, 60, { floor: 0.4 });
 }
 
-export function voters(m: Match): Player[] {
-  return living(m).filter((p) => p.detainedUntil <= m.now);
-}
+export const voters = living;
 export const votesNeeded = (m: Match): number => {
   const n = voters(m).length;
   return m.settings.voting.absoluteMajority ? Math.floor(n / 2) + 1 : n <= 2 ? 1 : 2;
@@ -58,7 +62,7 @@ export function trialStateFor(m: Match, viewer: Player): TrialState | null {
     votes: open ? Object.fromEntries(t.votes) : {}, votesCast: t.votes.size, votesNeeded: votesNeeded(m),
     ...(mine === undefined ? {} : { myVote: mine }),
     accusationsLeft: viewer.alive ? Math.max(0, m.settings.voting.accusationsPerPlayer - t.accusations.filter((a) => a.by === viewer.id).length) : 0,
-    verdict: t.verdict,
+    ready: [...t.ready], call: t.call, verdict: t.verdict,
   };
 }
 export function broadcastTrial(m: Match): void {
@@ -91,8 +95,14 @@ export function pickCandidates(m: Match): void {
   t.speakerIndex = 0;
 }
 
+/** The accused gives up the floor; during the discussion, anybody says that they have heard enough. */
 export function endDefense(m: Match, p: Player): void {
   const t = m.trial;
+  if (t?.stage === 'discussion' && p.alive) {
+    t.ready.add(p.id);
+    if (living(m).every((q) => t.ready.has(q.id) || !q.connected)) t.stageEndsAt = Math.min(t.stageEndsAt, m.now + ALL_VOTED_GRACE_MS);
+    return broadcastTrial(m);
+  }
   if (!t || (t.stage !== 'defense' && t.stage !== 'last_words')) return fail('error.not_now');
   const speaker = t.stage === 'defense' ? t.candidates[t.speakerIndex] : t.condemned;
   if (speaker !== p.id) return fail('error.not_your_turn');
@@ -111,8 +121,6 @@ export function castVote(m: Match, p: Player, targetId: PlayerId | null): void {
   const t = m.trial;
   if (!p.alive) return fail('error.dead');
   if (!t || t.stage !== 'voting' || m.phase !== 'VOTING') return fail('error.vote_closed');
-  // Detentions end at dawn, so this only bites if some future rule keeps somebody in irons through the trial.
-  if (p.detainedUntil > m.now) return fail('error.detained');
   if (targetId === null) {
     if (!m.settings.voting.allowAbstain) return fail('error.no_abstain');
   } else {
@@ -198,6 +206,20 @@ export function executeSentence(m: Match): void {
   notify(m, m.players, 'event', reveal ? msg('notify.condemned_role', { name: p.name, role: msg(`role.${p.role.id}.name`) }) : msg('notify.condemned', { name: p.name }), { icon: 'gavel' });
 }
 
+/** Somebody stumbled on a body, and says so out loud. */
+export function reportable(m: Match, p: Player, bodyId: string): Player {
+  if (!p.alive) return fail('error.dead');
+  if (!isRoaming(m)) return fail('error.not_now');
+  const body = m.bodies.find((b) => b.id === bodyId);
+  if (!body || body.stage !== 'scene' || bodyVisible(m, p, body) !== 'known') return fail('error.body_not_seen');
+  if (dist(p.pos, body.pos) > REPORT_REACH) return fail('error.too_far');
+  const victim = m.byId.get(body.playerId);
+  if (!victim) return fail('error.body_not_seen');
+  body.found = true;
+  body.finders.add(p.id);
+  return victim;
+}
+
 export function closeTrial(m: Match): void {
   m.trial = null;
   for (const p of m.players) {
@@ -212,6 +234,7 @@ export function removeFromTrial(m: Match, p: Player): void {
   const t = m.trial;
   if (!t) return;
   t.votes.delete(p.id);
+  t.ready.delete(p.id);
   for (const [voter, target] of t.votes) if (target === p.id) t.votes.delete(voter);
   t.accusations = t.accusations.filter((a) => a.by !== p.id && a.target !== p.id);
   const i = t.candidates.indexOf(p.id);

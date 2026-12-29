@@ -22,13 +22,13 @@ export interface Conspicuous {
 export interface EffectHandler {
   /** Extra validation when the ability is requested. */
   check?(ctx: EffectContext): GameMsg | null;
-  /** For dawn effects: something to register at the moment of use. */
+  /** For delayed effects: something to register at the moment of use. */
   queued?(ctx: EffectContext): void;
-  /** `usedAt`: ms since match start when the ability was used (earlier than now for dawn effects). */
+  /** `usedAt`: ms since match start when the ability was used (earlier than now for delayed effects). */
   run(ctx: EffectContext, usedAt: number): void;
   /** Leaves witnesses and weighs on later readings of behaviour. */
   conspicuous?: Conspicuous;
-  /** Resolves at dawn even if whoever used it died meanwhile. */
+  /** Takes effect even if whoever used it died meanwhile. */
   outlivesActor?: boolean;
 }
 export const num = (ctx: EffectContext, key: string, fallback: number): number => {

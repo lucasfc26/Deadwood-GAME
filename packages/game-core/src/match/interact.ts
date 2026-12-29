@@ -1,12 +1,15 @@
 import type { InteractCmd } from '@deadwood/protocol';
 import type { ContentKey } from '@deadwood/game-data';
 import type { InteractKind, Interactable, WorldPos } from '@deadwood/shared';
-import { audit, buildingName, credit, cue, dist, giveItem, living, msg, notify, oncePerRound, pay, record } from './core.js';
+import { audit, buildingName, clockAt, credit, cue, dist, giveItem, living, msg, notify, isRoaming, oncePerRound, pay, record } from './core.js';
 import { dropBody, findBody } from './bodies.js';
+import { BUCKET_MS, isCritical, isHeld, siteBlocked, siteOf, workSite } from './crisis.js';
+import { disarm, trapCheck, trapItem } from './traps.js';
 import { cellLocked } from './jail.js';
-import { placeOf, progressErrands } from './errands.js';
+import { jobAt, placeOf, progressErrand } from './errands.js';
 import { takeRelic } from './effects/deceit.js';
 import { fail } from './errors.js';
+import { callMeeting } from './phases.js';
 import { hideoutOf, overTheSill, seatOn } from './places.js';
 import { finishManhunt, freightAt, returnGold, takeSack, vaultIsOpen, wantedActive } from './events.js';
 import { giveEvidence, makeEvidence } from './evidence.js';
@@ -42,25 +45,42 @@ export function standingSpot(world: World, item: Interactable): WorldPos {
   return world.nearestFree(at(item));
 }
 
+/** No job is done faster than this, whatever its owner's screen says. */
+const TASK_MIN_MS = 2500;
+
+const find = (m: Match, id: string): Interactable | undefined => m.interactables.get(id) ?? siteOf(m, id)?.item ?? trapItem(m, id);
+
 export function startInteraction(m: Match, p: Player, cmd: InteractCmd): void {
-  const item = m.interactables.get(cmd.targetId);
+  if (cmd.option) return settleTask(m, p, cmd);
+  const item = find(m, cmd.targetId);
   if (!item) return fail('error.no_such_thing');
-  if (!p.alive) return fail('error.dead');
   if (p.frozen || m.phase === 'FINISHED') return fail('error.not_now');
-  if (p.casting || p.interacting) return fail('error.busy');
+  if (p.casting || (p.interacting && Number.isFinite(p.interacting.endsAt))) return fail('error.busy');
+  const job = p.alive && pressing(m, p, item) ? null : jobAt(p, item);
+  // The dead go through walls, and only have their own unfinished business.
+  if (!p.alive && ((!job && item.kind !== 'stairs') || !m.settings.rules.ghosts || p.left)) return fail('error.dead');
+  if (!p.alive && !isRoaming(m)) return fail('error.not_now');
   if (item.level !== p.pos.level || dist(item, p.pos) > item.radius + 0.35) return fail('error.too_far');
-  if (!withinReach(m.world, p.pos, item, m.doorOpen)) return fail('error.no_line');
+  if (p.alive && !withinReach(m.world, p.pos, item, m.doorOpen)) return fail('error.no_line');
+  if (p.trappedUntil > m.now) return fail('error.trapped');
   if (p.detainedUntil > m.now && item.kind !== 'forge' && item.kind !== 'sit') return fail('error.detained');
-  const blocked = CHECKS[item.kind]?.(m, p, item);
+  const blocked = job ? null : CHECKS[item.kind]?.(m, p, item);
   if (blocked) return fail(blocked);
   if (p.hidden) {
     p.hidden = false;
     p.selfDirty = true;
     if (item.kind === 'hide') return;
   }
+  p.interacting = null;
+  if (job) {
+    p.sitting = false;
+    p.interacting = { item, startedAt: m.now, endsAt: Infinity, task: { kind: job.task, title: job.errand.title, readyAt: m.now + TASK_MIN_MS } };
+    p.selfDirty = true;
+    return;
+  }
   p.sitting = false;
-  const pending: Interacting = { item, option: cmd.option, startedAt: m.now, endsAt: m.now + item.durationMs };
-  if (item.durationMs <= 0) finishInteraction(m, p, pending);
+  const pending: Interacting = { item, startedAt: m.now, endsAt: isHeld(item.kind) ? Infinity : m.now + item.durationMs, task: null };
+  if (pending.endsAt <= m.now) finishInteraction(m, p, pending);
   else {
     p.interacting = pending;
     if (item.kind === 'pray') {
@@ -68,6 +88,39 @@ export function startInteraction(m: Match, p: Player, cmd: InteractCmd): void {
       p.rest = seat === 'taken' ? null : seat;
     }
   }
+}
+
+/** Some uses of a thing cannot wait for the mission that happens to be at the same spot. */
+function pressing(m: Match, p: Player, item: Interactable): boolean {
+  switch (item.kind) {
+    case 'medicine': return p.poison !== null;
+    case 'water': return m.crisis?.kind === 'fire' && p.carrying?.item !== 'bucket';
+    case 'hide': return p.hidden || p.carriedBody !== null;
+    case 'forge': return p.detainedUntil > m.now;
+    case 'archive': return p.items.has('gold');
+    default: return false;
+  }
+}
+
+/** The owner of a job says that it is finished, or gives up. */
+function settleTask(m: Match, p: Player, cmd: InteractCmd): void {
+  const i = p.interacting;
+  if (!i?.task || i.item.id !== cmd.targetId) return fail('error.not_now');
+  if (cmd.option === 'done') {
+    if (m.now < i.task.readyAt) return fail('error.too_fast');
+    p.interacting = null;
+    return finishTask(m, p, i.item);
+  }
+  p.interacting = null;
+  p.selfDirty = true;
+}
+function finishTask(m: Match, p: Player, item: Interactable): void {
+  const job = jobAt(p, item);
+  if (!job) return;
+  audit(m, 'interact', p.id, null, { kind: item.kind, item: item.id, errand: job.errand.def.id });
+  progressErrand(m, p, job.errand, () => finishManhunt(m, p));
+  // Working on something still turns up whatever is hidden in it.
+  if (p.alive && !freightAt(m, p, item) && item.kind !== 'sit') HANDLERS[item.kind](m, p, item, true);
 }
 
 export function stepInteraction(m: Match, p: Player): void {
@@ -80,9 +133,8 @@ export function stepInteraction(m: Match, p: Player): void {
 function finishInteraction(m: Match, p: Player, i: Interacting): void {
   const { item } = i;
   audit(m, 'interact', p.id, null, { kind: item.kind, item: item.id });
-  const errand = progressErrands(m, p, item, () => finishManhunt(m, p));
   if (freightAt(m, p, item)) return;
-  HANDLERS[item.kind](m, p, item, errand);
+  HANDLERS[item.kind](m, p, item, false);
 }
 
 // ------------------------------------------------------------------ refusals
@@ -102,7 +154,18 @@ const CHECKS: Partial<Record<InteractKind, (m: Match, p: Player, i: Interactable
   archive: papersGone,
   vault: (m, p) => (vaultIsOpen(m) || p.role.tags.includes('lockpick') ? null : 'error.vault_locked'),
   gamble: (_m, p) => (p.dollars < 2 ? 'error.broke' : null),
-  ring_bell: (m) => (m.bellReadyAt > m.now ? 'error.bell_rests' : null),
+  ring_bell: (m, p) => {
+    if (!isRoaming(m) || m.winners) return 'error.not_now';
+    if (!m.exposed && p.bells <= 0) return 'error.no_bells';
+    if (isCritical(m)) return 'error.bell_crisis';
+    return m.bellReadyAt > m.now ? 'error.bell_rests' : null;
+  },
+  water: (m, p) => (m.crisis?.kind === 'fire' && p.carriedBody ? 'error.hands_full' : null),
+  douse: siteBlocked,
+  valve: siteBlocked,
+  wire: siteBlocked,
+  relight: siteBlocked,
+  untrap: (m, p, i) => (trapCheck(m, p, i.id) ? null : 'error.trapped'),
   window: (_m, p) => (p.carriedBody ? 'error.hands_full' : null),
   sit: (m, p, i) => (seatOn(m, p, i) === 'taken' ? 'error.seat_taken' : null),
 };
@@ -154,7 +217,7 @@ const HANDLERS: Record<InteractKind, Handler> = {
     trackPlaces(m, p);
     commit(m, p, { act: 'act.window', weight: 0.15, radius: 12 }, p.pos);
     if (m.phase === 'NIGHT') {
-      m.night.windows.push({ placeName: buildingName(m, w.buildingId) });
+      m.news.windows.push({ placeName: buildingName(m, w.buildingId), clock: clockAt(m) });
       if (m.rng.evidence.chance(0.3)) cue(m, 'glass', p.pos, 12);
       if (m.rng.evidence.chance(0.35)) m.clues.push({ evidence: makeEvidence(m, 'scene_cloth', p.pos, { subject: p }), pos: landing, authors: [p.id], round: m.round });
     }
@@ -166,7 +229,7 @@ const HANDLERS: Record<InteractKind, Handler> = {
     p.pos = p.pos.level === 0 ? m.world.nearestFree({ ...s.top, level: 1 }) : m.world.nearestFree({ ...s.bottom, level: 0 });
     if (p.carriedBody) p.carriedBody.pos = { ...p.pos };
     m.losCache.clear();
-    trackPlaces(m, p);
+    if (p.alive) trackPlaces(m, p);
   },
 
   search: (m, p, i, errand) => {
@@ -239,11 +302,12 @@ const HANDLERS: Record<InteractKind, Handler> = {
   },
 
   ring_bell: (m, p, i) => {
-    m.bellReadyAt = m.now + 60000;
+    // The minute it takes to answer may have changed everything.
+    if (CHECKS.ring_bell?.(m, p, i)) return;
+    if (!m.exposed) p.bells--;
     cue(m, 'bell', at(i), 90, { floor: 0.35 });
-    if (m.phase === 'NIGHT') m.night.bells++;
-    notify(m, m.players, 'event', msg('notify.bell'), { icon: 'bell' });
-    record(m, 1, msg('timeline.bell', { name: p.name }), [p.id], p.pos);
+    record(m, 3, msg('timeline.bell', { name: p.name }), [p.id], p.pos);
+    callMeeting(m, { kind: 'bell', by: p.id });
   },
 
   /** One file a round, for whoever arrives first: three names, usually one of them guilty of something. */
@@ -277,7 +341,7 @@ const HANDLERS: Record<InteractKind, Handler> = {
     m.usedShared.set(i.id, m.round);
     pay(p, 10);
     const placeName = placeOf(m, i);
-    m.night.burgled.push({ placeName });
+    m.news.burgled.push({ placeName, clock: clockAt(m) });
     if (i.buildingId) m.breakIns.set(i.buildingId, makeEvidence(m, 'break_in', p.pos, { subject: p, placeName }));
     commit(m, p, { act: 'act.burgle', weight: 0.35, radius: 12 }, p.pos, { hearing: 6 });
     record(m, 2, msg('timeline.burgled', { name: p.name, place: placeName }), [p.id], p.pos);
@@ -363,6 +427,20 @@ const HANDLERS: Record<InteractKind, Handler> = {
     p.selfDirty = true;
     tell(m, p, msg('notify.hidden'), 'eye');
   },
+
+  /** A bucketful when something burns; otherwise, a sip. */
+  water: (m, p, i, errand) => {
+    if (m.crisis?.kind !== 'fire') return errand ? undefined : tell(m, p, msg('flavour.water'), 'drop');
+    p.carrying = { item: 'bucket', until: m.now + BUCKET_MS };
+    cue(m, 'splash', at(i), 8);
+    tell(m, p, msg('notify.bucket_full'), 'bucket', 'good');
+  },
+  douse: (m, p, i) => workSite(m, p, i),
+  relight: (m, p, i) => workSite(m, p, i),
+  // Held, never finished: crisis.ts watches who is at it.
+  valve: () => undefined,
+  wire: () => undefined,
+  untrap: (m, p, i) => disarm(m, p, i.id),
 
   work: (m, p, i, errand) => {
     if (errand) return;

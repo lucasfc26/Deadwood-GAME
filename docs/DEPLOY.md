@@ -81,6 +81,7 @@ O Redis guarda só sessões: perdê-lo desconecta as pessoas, sem perder progres
 ```bash
 docker exec deadwood-prod-server node -e "fetch('http://127.0.0.1:4100/api/admin/metrics',{headers:{authorization:'Bearer '+process.env.ADMIN_TOKEN}}).then(r=>r.json()).then(m=>console.log(m.matches.length,'partidas,',m.online,'online'))"
 infrastructure/scripts/backup.sh
+git pull --ff-only
 docker compose -f docker-compose.prod.yml -f docker-compose.masel.yml up -d --build
 ```
 

@@ -18,6 +18,8 @@ export const promptHeight = (kind: InteractKind): number => HEIGHT[kind] ?? 1.1;
 const ON_WALL: ReadonlySet<InteractKind> = new Set(['door', 'window', 'wanted_board', 'archive', 'read_notice', 'mailbox']);
 /** The pointer keeps priority over the nearest object for this long after its last movement. */
 const POINTER_MS = 2500;
+/** From how far away a body can be reported. */
+export const REPORT_REACH = 3.3;
 /** How much closer, in tiles, another object must be to take the prompt away from the current one. */
 const STICKY = 0.35;
 
@@ -58,6 +60,12 @@ export class Interaction {
   resting: 'seat' | 'hide' | null = null;
   /** Object of the current errand: it wins over its neighbours. */
   wanted: string | null = null;
+  /** Things that come and go: what a crisis asks for, traps. */
+  extras: readonly Interactable[] = [];
+  /** The dead see everything but only have their own unfinished missions. null = alive. */
+  unfinished: ReadonlySet<string> | null = null;
+  /** Whether a body on the ground can be reported now. */
+  reports = false;
   /** Shootouts: only doors and these people answer to E, and the pointer is busy aiming. */
   people: readonly Extra[] | null = null;
   private emitted = '';
@@ -78,9 +86,11 @@ export class Interaction {
     for (let dy = -4; dy <= 4; dy += 4) {
       for (let dx = -4; dx <= 4; dx += 4) yield* this.byCell.get(this.cell(x + dx, y + dy)) ?? [];
     }
+    for (const i of this.extras) if (Math.abs(i.x - x) < 8 && Math.abs(i.y - y) < 8) yield i;
   }
 
   private reachable(i: Interactable, pos: WorldPos): boolean {
+    if (this.unfinished) return this.unfinished.has(i.id) && Math.hypot(i.x - pos.x, i.y - pos.y) <= i.radius;
     return withinReach(this.world, pos, i, this.doorOpen);
   }
 
@@ -101,6 +111,7 @@ export class Interaction {
       if (!found || (found.kind === 'interactable' && !found.inRange)) {
         const near = this.nearest(pos, facing);
         if (near && !found) found = near;
+        found ??= this.fallen(pos, actors);
       }
     }
     this.current = found;
@@ -141,6 +152,16 @@ export class Interaction {
     return { kind: 'interactable', id: i.id, labelKey, inRange, sx: p.sx, sy: p.sy, floorX: f.sx, floorY: f.sy, x: i.x, y: i.y, reach: i.radius };
   }
 
+  /** The body at one's feet. */
+  private fallen(pos: WorldPos, actors: Actors): Candidate | null {
+    if (!this.reports) return null;
+    for (const b of actors.bodies()) {
+      const { id, x, y, level } = b.view;
+      if (level !== pos.level || Math.hypot(x - pos.x, y - pos.y) > 1.8) continue;
+      return { kind: 'body', id, labelKey: 'interact.report', inRange: true, sx: b.sx, sy: b.sy - 50, floorX: b.sx, floorY: b.sy, x, y, reach: 1.8 };
+    }
+    return null;
+  }
   private someone(pos: WorldPos, people: readonly Extra[]): Candidate | null {
     for (const e of people) {
       if (e.level !== pos.level || Math.hypot(e.x - pos.x, e.y - pos.y) > 1.7) continue;
@@ -163,7 +184,7 @@ export class Interaction {
       const d = Math.hypot(dx, dy);
       // What the errand asks for always wins; then what is in front and, between equals, what was already chosen.
       const score = d - (d > 0.05 ? ((dx * facing.dx + dy * facing.dy) / d) * 0.45 : 0)
-        - (i.id === this.current?.id ? STICKY : 0) - (i.id === this.wanted ? 10 : 0);
+        - (i.id === this.current?.id ? STICKY : 0) - (i.id === this.wanted ? 10 : 0) - (this.extras.includes(i) ? 5 : 0);
       if (score >= min || !this.reachable(i, pos)) continue;
       min = score;
       best = i;
@@ -180,7 +201,7 @@ export class Interaction {
     // The pointer usually rests on the object, above the floor point it stands on.
     for (let k = 0; k < 3; k++) {
       for (const i of this.near(w.x + k, w.y + k)) {
-        if (i.level !== pos.level) continue;
+        if (i.level !== pos.level || (this.unfinished && !this.unfinished.has(i.id))) continue;
         const p = worldToScreen(i.x, i.y, i.level * STOREY + (HEIGHT[i.kind] ?? 1.1) * 0.6);
         const d = Math.hypot(view.toDeviceX(p.sx) - px, (view.toDeviceY(p.sy) - py) * 0.75) / view.zoom;
         if (d < min) {
@@ -201,7 +222,7 @@ export class Interaction {
     const py = pointer.y * view.dpr;
     let best: Candidate | null = null;
     let min = 1;
-    const reach = t ? (t.range ?? Infinity) : SIM.INTERACT_RADIUS;
+    const reach = t ? (t.range ?? Infinity) : REPORT_REACH;
     const test = (kind: 'player' | 'body', id: string, sx: number, sy: number, x: number, y: number, w: number, h: number, head: number) => {
       const dx = Math.abs(view.toDeviceX(sx) - px) / view.zoom / w;
       const dy = Math.abs(view.toDeviceY(sy - h / 2) - py) / view.zoom / (h / 2);
@@ -209,7 +230,7 @@ export class Interaction {
       if (d >= min) return;
       min = d;
       best = {
-        kind, id, labelKey: `interact.${kind}`, inRange: Math.hypot(x - pos.x, y - pos.y) <= reach,
+        kind, id, labelKey: kind === 'body' && !t && this.reports ? 'interact.report' : `interact.${kind}`, inRange: Math.hypot(x - pos.x, y - pos.y) <= reach,
         sx, sy: sy - head, floorX: sx, floorY: sy, x, y, reach: SIM.INTERACT_RADIUS,
       };
     };

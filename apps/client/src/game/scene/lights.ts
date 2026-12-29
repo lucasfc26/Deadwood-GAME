@@ -10,6 +10,8 @@ import { compare, footprint, hides, paintOrder, silhouette, type Footprint } fro
 import type { Mood } from './mood';
 
 interface Lamp {
+  /** Street lamps: smoothed on/off of their own. */
+  power: number;
   def: LightSource;
   r: number;
   g: number;
@@ -63,6 +65,8 @@ export interface LightScene {
   cut: Cutout;
   /** Opacity of a building's outside. */
   shell: (buildingId: string) => number;
+  /** Whether the street lamp standing there still burns. */
+  lit: (x: number, y: number) => boolean;
   x: number;
   y: number;
   /** Light carried by the viewer; painted at the viewer's depth. */
@@ -130,7 +134,7 @@ export class Lamps {
       steps.push({
         lamp: {
           def, r: ((def.color >> 16) & 255) / 255, g: ((def.color >> 8) & 255) / 255, b: (def.color & 255) / 255, sx: p.sx, sy: p.sy,
-          indoors: world.isIndoors(at) ? (def.buildingId ?? world.buildingAt(at)) : null, mesh: buffers.createMesh(), dirty: true, phase: (i * 0.618) % 1, halo: sprite,
+          indoors: world.isIndoors(at) ? (def.buildingId ?? world.buildingAt(at)) : null, mesh: buffers.createMesh(), dirty: true, phase: (i * 0.618) % 1, halo: sprite, power: 1,
           behind: map.buildings.filter((b) => hides(b, def.x, def.y, def.z + def.level * STOREY)).map((b) => b.id),
         },
       });
@@ -219,7 +223,8 @@ export class Lamps {
     const here = l.indoors === s.place.buildingId && l.def.level === s.place.level;
     if (l.indoors !== null && !here) return;
     const owner = l.def.buildingId;
-    const power = owner !== null ? (this.power.get(owner) ?? 1) : 1;
+    if (owner === null) l.power += ((s.lit(l.def.x, l.def.y) ? 1 : 0) - l.power) * Math.min(1, s.dtMs / 420);
+    const power = owner !== null ? (this.power.get(owner) ?? 1) : l.power;
     let strength = l.indoors === null ? night : 0.26 + night * 0.74;
     if (strength < 0.03 || power < 0.02) return;
     const reach = l.def.radius * 90;

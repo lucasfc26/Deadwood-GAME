@@ -1,8 +1,8 @@
 import type { AbilityCmd, Ack, ChatMessage, GameResult, ReplayTrack, TimelineEntry, TrialState } from '@deadwood/protocol';
 import type { ContentKey, ErrandDef, EvidenceTemplateId, RewardId, TownEventDef } from '@deadwood/game-data';
 import type {
-  AbilityDef, AnimId, Appearance, EffectSpec, Facing, FactionId, Interactable, Level, Door, MatchSettings, Msg, Phase,
-  PlayerId, RoleDef, Rng, TownMap, Vec2, Weather, WorldPos,
+  AbilityDef, AnimId, Appearance, CrisisKind, EffectSpec, Facing, FactionId, Interactable, Level, Door, MatchSettings, Msg, Phase,
+  PlayerId, RoleDef, Rng, TaskKind, TownMap, Vec2, Weather, WorldPos,
 } from '@deadwood/shared';
 import type { AuditEntry, MatchOptions, Outbound, World } from '../contracts.js';
 
@@ -19,15 +19,15 @@ export interface Protection {
   charges: number;
   /** Its owner knows it is there. */
   visible: boolean;
+  until: number;
 }
 
 /** Who caused a death and how; also what the scene looks like to those who read it. */
-export type DeathCause = 'knife' | 'gun' | 'poison';
+export type DeathCause = 'knife' | 'gun' | 'poison' | 'storm';
 
 export interface AbilityRuntime {
   def: AbilityDef;
   readyAt: number;
-  usedPhase: number;
   usedMatch: number;
 }
 
@@ -39,9 +39,11 @@ export interface Casting {
 }
 export interface Interacting {
   item: Interactable;
-  option: string | undefined;
   startedAt: number;
+  /** Infinity: it goes on until its owner says so or walks away. */
   endsAt: number;
+  /** The job of a mission. */
+  task: { kind: TaskKind; title: GameMsg; readyAt: number } | null;
 }
 
 export interface ResolvedTarget {
@@ -123,19 +125,24 @@ export interface Player {
   items: Map<ItemId, number>;
   evidence: Set<string>;
   goal: RoleGoal;
-  errand: Errand | null;
+  errands: Errand[];
   extraErrand: Errand | null;
+  bells: number;
+  trapsLeft: number;
+  trapReadyAt: number;
+  trappedUntil: number;
+  /** Seconds out in the storm. */
+  chill: number;
 
   protections: Protection[];
   lastPatient: PlayerId | null;
   selfProtected: number;
-  blessedBy: PlayerId | null;
-  blessingTriggered: boolean;
-  /** Spoofed suspicion for the rest of the night. */
-  framed: number;
+  blessing: { by: PlayerId; until: number; triggered: boolean } | null;
+  /** Spoofed suspicion, for a while. */
+  framed: { suspicion: number; until: number } | null;
   detainedUntil: number;
-  poison: { by: PlayerId; dawns: number; felt: boolean } | null;
-  tailing: { target: PlayerId; radius: number } | null;
+  poison: { by: PlayerId; diesAt: number } | null;
+  tailing: { target: PlayerId; radius: number; until: number; since: number } | null;
 
   building: string | null;
   lastStep: { x: number; y: number };
@@ -236,7 +243,9 @@ export interface Footprint {
   playerId: PlayerId;
 }
 
+/** An effect on its way. */
 export interface QueuedEffect {
+  dueAt: number;
   actor: Player;
   ability: AbilityDef;
   effect: EffectSpec;
@@ -257,6 +266,42 @@ export interface Trial {
   condemned: PlayerId | null;
   /** All votes are in: closes shortly instead of waiting for the clock. */
   closing: boolean;
+  ready: Set<PlayerId>;
+  call: MeetingCall;
+}
+export type MeetingCall = TrialState['call'];
+
+export interface CrisisSiteRec {
+  item: Interactable;
+  placeName: string;
+  done: number;
+  need: number;
+}
+export interface Crisis {
+  id: string;
+  kind: CrisisKind;
+  by: PlayerId;
+  clock: string;
+  startedAt: number;
+  strikesAt: number;
+  endsAt: number;
+  buildings: string[];
+  sites: CrisisSiteRec[];
+  /** Leak: since when every site has had somebody on it. */
+  heldSince: number | null;
+  helpers: Set<PlayerId>;
+  /** Weather to go back to. */
+  weather: Weather;
+  /** Fire: it has already jumped to the next house. */
+  spread: boolean;
+}
+export interface Trap {
+  id: string;
+  pos: WorldPos;
+  by: PlayerId;
+  armedAt: number;
+  clock: string;
+  victim: PlayerId | null;
 }
 
 export interface ActiveEvent {
@@ -267,15 +312,20 @@ export interface ActiveEvent {
   data: { sacks: number; parcels: number; pool: string[]; subject: PlayerId | null; reward: number; dollars: number };
 }
 
-/** Facts gathered during the night for the morning paper. */
-export interface NightFacts {
-  shots: { placeName: string }[];
-  struggles: { placeName: string }[];
-  burgled: { placeName: string }[];
-  bells: number;
+/** Facts gathered since the last edition of the paper. */
+export interface NewsFacts {
+  /** Ms since match start of the last edition. */
+  since: number;
+  shots: Fact[];
+  struggles: Fact[];
+  burgled: Fact[];
   deaths: Body[];
-  windows: { placeName: string }[];
-  poisoned: number;
+  windows: Fact[];
+  crises: { kind: CrisisKind; clock: string; placeName: string; helpers: string[] }[];
+}
+export interface Fact {
+  placeName: string;
+  clock: string;
 }
 
 export interface Match {
@@ -292,6 +342,8 @@ export interface Match {
   round: number;
   phaseStartedAt: number;
   phaseEndsAt: number;
+  /** Set during a meeting: the town's clock stands still and will go on from here. */
+  paused: { at: number; phase: 'DAY' | 'NIGHT'; startedAt: number; endsAt: number } | null;
   weather: Weather;
   forecast: { weather: Weather; event: TownEventDef | null };
 
@@ -316,20 +368,28 @@ export interface Match {
   /** Proof of a break-in, waiting for somebody to search the building. */
   breakIns: Map<string, EvidenceRec>;
   thefts: { victim: PlayerId; noticeAt: number; evidenceId: string | null }[];
-  tails: { spy: PlayerId; target: PlayerId; since: number }[];
   medicineStock: number;
-  /** Ms since match start of the current round's DAY. */
-  dayStartedAt: number;
   pianoUntil: { until: number; pos: WorldPos } | null;
   bellReadyAt: number;
 
   trial: Trial | null;
+  crisis: Crisis | null;
+  /** Set, but nobody has smelled the smoke yet. */
+  fuse: { buildingId: string; by: PlayerId; at: number } | null;
+  sabotageReadyAt: number;
+  traps: Trap[];
+  /** The paper has named the gang. */
+  exposed: boolean;
+  /** The town is gone: nobody gets to say that they survived it. */
+  ruined: boolean;
+  /** Something that everybody sees in PhaseInfo has changed. */
+  phaseDirty: boolean;
   events: ActiveEvent[];
   eventHistory: { id: string; round: number }[];
   darkBuildings: Set<string>;
   sightFactor: number;
   footprintDecay: number;
-  night: NightFacts;
+  news: NewsFacts;
   /** Opaque silhouette ids of the current phase: `viewer|target` -> id. */
   shapeIds: Map<string, string>;
   losCache: Map<number, boolean>;

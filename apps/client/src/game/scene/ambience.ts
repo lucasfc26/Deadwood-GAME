@@ -60,6 +60,7 @@ export class Ambience {
   private readonly flies: Firefly[] = [];
   private rainDebt = 0;
   private dustDebt = 0;
+  private snowDebt = 0;
   private readonly meadow: { x: number; y: number }[] = [];
   readonly shadows: Sprite[] = [];
   readonly standing: Sprite[] = [];
@@ -169,7 +170,22 @@ export class Ambience {
         this.fx.spawn({ frame: 'splash', layer: 'world', depth: -999, x, y, life: 0.34, size: 9, grow: 2.2, alpha: 0.5, tint: 0xc6d8ec, fadeIn: 0 });
       }
     }
-    const gusts = Math.max(mood.storm * 170, mood.dust * 46, Math.max(0, mood.wind - 0.3) * 26, 5 * (1 - mood.rain));
+    this.snowDebt += mood.snow * mood.snow * 420 * scale * density * dt;
+    while (this.snowDebt >= 1) {
+      this.snowDebt--;
+      const close = Math.random() < 0.12;
+      this.fx.spawn({
+        frame: 'flake', layer: 'air', x: rand(view.left - 420, view.right), y: rand(view.top - 120, view.bottom), vx: rand(210, 420) * (0.4 + mood.snow * 0.7) * (close ? 1.5 : 1), vy: rand(90, 210),
+        life: rand(0.9, 1.7), size: close ? rand(18, 30) : rand(6, 13), alpha: close ? 0.55 : 0.95, tint: 0xf4f8ff, sway: 16, fadeIn: 0.15,
+      });
+      if (Math.random() < 0.07) {
+        this.fx.spawn({
+          frame: pick('puff0', 'puff1', 'puff2'), layer: 'air', x: rand(view.left - 300, view.right), y: rand(view.top, view.bottom), vx: rand(220, 420), vy: rand(10, 50), life: rand(1.2, 2.2),
+          size: rand(140, 280), grow: 1.6, alpha: 0.3 * mood.snow, tint: 0xe6effa, spin: rand(-0.2, 0.2), fadeIn: 0.3,
+        });
+      }
+    }
+    const gusts = Math.max(mood.storm * 170, mood.dust * 46, Math.max(0, mood.wind - 0.3) * 26, 5 * (1 - mood.rain)) * (1 - mood.snow);
     this.dustDebt += gusts * scale * density * dt;
     while (this.dustDebt >= 1) {
       this.dustDebt--;
@@ -205,7 +221,7 @@ export class Ambience {
     this.flockLife -= dt;
     if (this.flockLife <= 0) {
       this.flockIn -= dt;
-      if (this.flockIn > 0 || mood.grade.night > 0.55 || mood.storm > 0.2 || mood.rain > 0.4) return;
+      if (this.flockIn > 0 || mood.grade.night > 0.55 || mood.storm > 0.2 || mood.rain > 0.4 || mood.snow > 0.2) return;
       this.flockIn = rand(16, 40);
       const right = Math.random() < 0.5;
       this.flockX = right ? view.left - 160 : view.right + 160;
@@ -291,7 +307,7 @@ export class Ambience {
   }
 
   private glimmer(time: number, view: ViewTransform, mood: Mood, outside: boolean, density: number): void {
-    const amount = Math.max(0, mood.grade.night - 0.7) / 0.3 * (1 - mood.rain) * (1 - mood.storm);
+    const amount = Math.max(0, mood.grade.night - 0.7) / 0.3 * (1 - mood.rain) * (1 - mood.storm) * (1 - mood.snow);
     if (amount <= 0 || !outside) return;
     const n = Math.floor(this.flies.length * Math.min(1, density));
     for (let i = 0; i < n; i++) {

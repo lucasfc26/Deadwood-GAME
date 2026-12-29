@@ -1,9 +1,9 @@
-import type { ChatChannel, GameStart, GunState, PhaseInfo, ServerEvent, ServerEvents, Snapshot } from '@deadwood/protocol';
+import type { ChatChannel, GameStart, GunState, PhaseInfo, SelfState, ServerEvent, ServerEvents, Snapshot } from '@deadwood/protocol';
 import type { Facing, Msg, TownMap } from '@deadwood/shared';
 import type { ArtBaker, AudioDirector, CreateGameView, GameView, GuideMark, MusicMood, TownArt } from '../contracts';
 import { t } from '../i18n';
 import { serverClock, type AckEvent, type Command, type RestApi, type SocketApi } from '../net';
-import { reducedMotion, useMatch, useRoom, useSession, useSettings, useUi, type Targeting } from '../state';
+import { placeNameOf, reducedMotion, townClock, useMatch, useRoom, useSession, useSettings, useUi, type Targeting } from '../state';
 import { saloonNearness } from './saloon';
 import { Signal } from './signal';
 
@@ -23,6 +23,8 @@ interface Deps {
   loadView(): Promise<CreateGameView>;
 }
 
+/** The server lets one report from 3.5 tiles away; ask a little closer, since the body may be on the move with its bearer. */
+const REPORT_REACH = 3.3;
 /** Six at the table: enough for two sides, few enough to follow. */
 const PRACTICE_BOTS = 5;
 const INDOOR_KINDS = new Set(['saloon', 'sheriff_office', 'bank', 'hotel', 'clinic', 'church', 'warehouse', 'blacksmith', 'residence']);
@@ -30,12 +32,15 @@ const INDOOR_KINDS = new Set(['saloon', 'sheriff_office', 'bank', 'hotel', 'clin
 const sameGun = (a: GunState, b: GunState | null): boolean =>
   b !== null && a.ammo === b.ammo && a.nextShotAt === b.nextShotAt && a.reloadUntil === b.reloadUntil && a.shieldUntil === b.shieldUntil && a.downUntil === b.downUntil;
 
-export function moodFor(phase: PhaseInfo['phase'], winners?: readonly string[]): MusicMood {
+const missionsDone = (s: SelfState): number => s.objectives.filter((o) => o.kind === 'errand' && o.done).length;
+
+export function moodFor(phase: PhaseInfo['phase'], winners?: readonly string[], alarm = false): MusicMood {
+  if (alarm && phase !== 'FINISHED') return 'trial';
   switch (phase) {
     case 'LOBBY': return 'lobby';
-    case 'PREPARATION': case 'DAY': return 'day';
+    case 'PREPARATION': return 'dawn';
+    case 'DAY': return 'day';
     case 'NIGHT': return 'night';
-    case 'DAWN': return 'dawn';
     case 'DISCUSSION': case 'VOTING': case 'RESOLUTION': return 'trial';
     case 'FINISHED': return winners?.includes('GANG') ? 'win_gang' : winners?.includes('TOWN') ? 'win_town' : winners ? 'win_neutral' : 'silence';
   }
@@ -51,6 +56,10 @@ export class GameClient {
   readonly minimap = new Signal<MinimapData | null>(null);
   /** Ammunition and clocks of your gun, in shootouts. */
   readonly gun = new Signal<GunState | null>(null);
+  /** A body close enough to be reported. */
+  readonly nearBody = new Signal<string | null>(null);
+  /** What the local player has in their hands. */
+  readonly carrying = new Signal<string | null>(null);
   /** Position of the prompt and of the errand arrow, on every frame. */
   readonly hoverAt = new Signal({ x: 0, y: 0 });
   readonly guide = new Signal<GuideMark | null>(null);
@@ -63,6 +72,7 @@ export class GameClient {
   private start: GameStart | null = null;
   private lastSnapshot: Snapshot | null = null;
   private saloon = 0;
+  private jottedAt = 0;
   private offs: (() => void)[] = [];
 
   constructor(private readonly deps: Deps) {}
@@ -107,17 +117,22 @@ export class GameClient {
       const before = match().phase;
       match().setPhase(p);
       this.view?.setPhase(p);
-      this.view?.setTargeting(null);
       this.updateAmbience();
+      const alarm = (x: PhaseInfo | null) => x?.crisis != null && x.crisis.kind !== 'lights';
+      if (p.crisis && p.crisis.id !== before?.crisis?.id) audio.play('alarm');
+      if (before?.phase === p.phase && alarm(before) === alarm(p)) return;
+      if (p.phase !== 'FINISHED') audio.setMood(moodFor(p.phase, undefined, alarm(p)));
       if (before?.phase === p.phase) return;
-      if (p.phase !== 'FINISHED') audio.setMood(moodFor(p.phase));
+      this.view?.setTargeting(null);
       if (p.phase === 'DAY') audio.play('phase_day');
       if (p.phase === 'NIGHT') audio.play('phase_night');
       if (p.phase === 'VOTING') audio.play('gavel');
     });
     on('game:players', (p) => { match().setPlayers(p); this.view?.setPlayers(p); });
     on('game:self', (self) => {
-      if (match().self?.alive && !self.alive && !match().shootout) audio.play('death');
+      const old = match().self;
+      if (old?.alive && !self.alive && !match().shootout) audio.play('death');
+      if (old && missionsDone(self) > missionsDone(old)) audio.play('task_done');
       match().setSelf(self);
       this.view?.setSelf(self);
     });
@@ -127,9 +142,11 @@ export class GameClient {
       if (this.viewReady) this.view?.applySnapshot(s);
       if (s.gun && !sameGun(s.gun, this.gun.value)) this.gun.set(s.gun);
       if (s.you.busyUntil !== this.busyUntil.value) this.busyUntil.set(s.you.busyUntil);
+      this.lookAround(s);
     });
     on('game:notification', (n) => {
-      match().notify(n, Date.now());
+      const { phase } = match();
+      match().notify(n, Date.now(), phase ? townClock(phase, serverClock.now()) : '');
       audio.play(n.private ? 'private_info' : 'notify');
     });
     on('game:cue', (c) => this.view?.cue(c));
@@ -147,7 +164,7 @@ export class GameClient {
       match().setTrial(trial);
       this.view?.setTrial(trial);
     });
-    on('game:dawn', (d) => { match().setDawn(d); audio.play('paper'); });
+    on('game:news', (n) => { match().setNews(n); audio.play('paper'); });
     on('game:result', (r) => {
       match().setResult(r);
       audio.setMood(moodFor('FINISHED', r.winners.factions));
@@ -226,6 +243,7 @@ export class GameClient {
           sendAim: (input) => this.deps.socket.aim(input),
           reload: () => { void this.command('gun:reload', {}, { quiet: true }); },
           interact: (cmd) => { void this.command('player:interact', cmd); },
+          report: (bodyId) => { void this.command('body:report', { bodyId }); },
           useAbility: (cmd) => { this.setTargeting(null); void this.command('ability:use', cmd); },
           onHover: (h) => useMatch.getState().setHover(h),
           onHoverMove: (x, y) => this.hoverAt.set({ x, y }),
@@ -285,6 +303,8 @@ export class GameClient {
     this.lastSnapshot = null;
     this.busyUntil.set(0);
     this.gun.set(null);
+    this.nearBody.set(null);
+    this.carrying.set(null);
     useMatch.getState().reset();
     useUi.setState({ panel: null, truth: false });
   }
@@ -307,6 +327,28 @@ export class GameClient {
       storm: phase.events.some((e) => e.id === 'sandstorm'),
       nearSaloon: this.saloon,
     });
+  }
+  /** What the eyes tell about bodies and about who is where. Nothing here that the snapshot did not already show. */
+  private lookAround(s: Snapshot): void {
+    const { self, phase, shootout, jot } = useMatch.getState();
+    const loose = !shootout && phase !== null && (phase.phase === 'DAY' || phase.phase === 'NIGHT') && self?.alive === true;
+    let near: string | null = null;
+    let least = REPORT_REACH;
+    for (const b of loose ? s.bodies : []) {
+      const d = b.level === s.you.level ? Math.hypot(b.x - s.you.x, b.y - s.you.y) : Infinity;
+      if (d < least) {
+        least = d;
+        near = b.id;
+      }
+    }
+    if (near !== this.nearBody.value) this.nearBody.set(near);
+    const hands = s.you.carrying ?? null;
+    if (hands !== this.carrying.value) this.carrying.set(hands);
+    const map = this.town.value?.map;
+    if (!loose || !map || Math.abs(s.t - this.jottedAt) < 1000) return;
+    this.jottedAt = s.t;
+    const seen = s.actors.filter((a) => a.seen === 'clear').map((a) => ({ playerId: a.id, place: placeNameOf(map, a.x, a.y) }));
+    if (seen.length > 0) jot(seen, phase.round, townClock(phase, s.t));
   }
   private nearSaloon(you: { x: number; y: number }): number {
     return saloonNearness(this.town.value?.map ?? null, you, useMatch.getState().place?.kind ?? null);

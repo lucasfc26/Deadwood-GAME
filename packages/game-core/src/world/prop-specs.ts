@@ -47,7 +47,7 @@ export const PROP_SPECS: Record<PropKind, PropSpec> = {
 export const PROP_VERBS: Partial<Record<PropKind, { kind: InteractKind; ms: number }>> = {
   chair: { kind: 'sit', ms: 0 }, stool: { kind: 'sit', ms: 0 }, bench: { kind: 'sit', ms: 0 }, pew: { kind: 'pray', ms: 4000 },
   altar: { kind: 'pray', ms: 4000 }, piano: { kind: 'play_piano', ms: 5000 }, organ: { kind: 'play_piano', ms: 5000 },
-  bar_counter: { kind: 'drink', ms: 2500 }, well: { kind: 'drink', ms: 2500 }, table_poker: { kind: 'gamble', ms: 5000 },
+  bar_counter: { kind: 'drink', ms: 2500 }, well: { kind: 'water', ms: 900 }, trough: { kind: 'water', ms: 900 }, water_tower: { kind: 'water', ms: 900 }, table_poker: { kind: 'gamble', ms: 5000 },
   filing_cabinet: { kind: 'search', ms: 3000 }, bookshelf: { kind: 'search', ms: 3000 }, nightstand: { kind: 'search', ms: 2500 },
   shelf_goods: { kind: 'search', ms: 3000 }, crate: { kind: 'search', ms: 3000 }, luggage: { kind: 'search', ms: 2500 },
   sack: { kind: 'search', ms: 2500 }, wardrobe: { kind: 'hide', ms: 800 }, confessional: { kind: 'hide', ms: 800 },

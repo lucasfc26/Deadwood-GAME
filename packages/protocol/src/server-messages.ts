@@ -1,6 +1,6 @@
 import type {
-  AnimId, Appearance, EvidenceView, FactionId, Facing, Level, MatchSettings, Msg, Phase, PlaceKind, PlayerId, RoleId, ShootoutMode,
-  TownEventId, Weather, WorldPos,
+  AnimId, Appearance, CrisisKind, EvidenceView, FactionId, Facing, Interactable, Level, MatchSettings, Msg, Phase, PlaceKind, PlayerId, RoleId,
+  SabotageId, ShootoutMode, TaskKind, TownEventId, Weather, WorldPos,
 } from '@deadwood/shared';
 import type { ChatChannel } from './client-messages.js';
 import type { RoomState } from './rooms.js';
@@ -43,7 +43,10 @@ export interface GameStart {
 
 export interface PhaseInfo {
   phase: Phase;
+  /** The day, counted from 1. */
   round: number;
+  /** In-game clock at `startedAt` and at `endsAt`, in minutes since midnight; it runs evenly in between and may pass 24 h. */
+  clock: { from: number; to: number };
   /** Server epoch ms. */
   startedAt: number;
   endsAt: number;
@@ -53,13 +56,39 @@ export interface PhaseInfo {
   events: { id: TownEventId; endsAt: number }[];
   /** Building ids without lights (blackout). */
   darkBuildings: string[];
+  /** Missions of the whole town, finished and in total. */
+  missions: { done: number; total: number };
+  /** The bell cannot be rung before this. */
+  bellReadyAt: number;
+  crisis: CrisisState | null;
+}
+
+/** Something that the town must deal with before the clock runs out. */
+export interface CrisisState {
+  id: string;
+  kind: CrisisKind;
+  startedAt: number;
+  endsAt: number;
+  /** Storm: when it reaches the town. Until then it is only a warning. */
+  strikesAt: number;
+  /** Fire: what is burning. */
+  buildings: string[];
+  sites: CrisisSite[];
+}
+export interface CrisisSite {
+  /** Used like anything else in town. */
+  item: Interactable;
+  placeName: string;
+  done: number;
+  need: number;
+  /** Leak: how many people are holding this one right now. */
+  held: number;
 }
 
 export interface AbilityState {
   abilityId: string;
   /** Server epoch ms; 0 = ready. */
   readyAt: number;
-  usesLeftPhase: number | null;
   usesLeftMatch: number | null;
   /** i18n reason when unusable right now, or null. */
   blocked: Msg | null;
@@ -70,12 +99,12 @@ export interface ObjectiveState {
   progress: number;
   goal: number;
   done: boolean;
-  /** 'role' objectives decide victory; 'errand' ones are public chores that give alibis and dollars. */
+  /** 'role' objectives decide victory; 'errand' ones are the missions of each person. */
   kind: 'role' | 'errand';
-  /** Errands: the thing to use next. Absent once done. */
+  /** Missions: the thing to use next. Absent once done. */
   at?: { itemId: string; x: number; y: number; level: Level; buildingId: string | null };
 }
-export type StatusId = 'detained' | 'poisoned' | 'protected' | 'blessed' | 'hidden' | 'busy';
+export type StatusId = 'detained' | 'trapped' | 'freezing' | 'poisoned' | 'protected' | 'blessed' | 'hidden' | 'busy';
 
 /** Private: only ever sent to its owner. */
 export interface SelfState {
@@ -89,6 +118,12 @@ export interface SelfState {
   /** Only statuses the player is allowed to know about (a poisoned player feels sick only after a while). */
   statuses: { id: StatusId; until: number }[];
   inventory: { id: string; itemKey: string; count: number }[];
+  /** The job in hand. It ends when its owner says so, but never before `readyAt`. */
+  task: { itemId: string; kind: TaskKind; title: Msg; readyAt: number } | null;
+  /** Times this person may still ring the bell; null = as often as they like. */
+  bells: number | null;
+  /** Gang only. */
+  sabotage?: { id: SabotageId; readyAt: number; blocked: Msg | null }[];
 }
 
 export interface ActorView {
@@ -120,6 +155,16 @@ export interface BodyView {
   y: number;
   level: Level;
 }
+/** A snare on the ground: only its makers and those about to step on it see it, until it has caught somebody. */
+export interface TrapView {
+  id: string;
+  x: number;
+  y: number;
+  level: Level;
+  /** Set by your side. */
+  yours: boolean;
+  sprung: boolean;
+}
 export interface FootprintView {
   id: number;
   x: number;
@@ -143,9 +188,12 @@ export interface Snapshot {
     facing: Facing; anim: AnimId; frozen: boolean; busyUntil: number;
     /** Where to draw your body while you sit or hide. Your position, for walking, is still `x` and `y`. */
     rest?: { kind: 'seat' | 'hide'; x: number; y: number; facing: Facing };
+    /** What is in your hands, as in `ActorView`. */
+    carrying?: string;
   };
   actors: ActorView[];
   bodies: BodyView[];
+  traps?: TrapView[];
   /** Ids of open doors within sight; doors within sight and absent here are closed. */
   openDoors: string[];
   /** Included at ~2 Hz only. */
@@ -214,7 +262,9 @@ export interface Notification {
 
 /** A sound or visual the viewer perceives in the world (already filtered by distance and walls). */
 export interface WorldCue {
-  kind: 'gunshot' | 'scream' | 'door_open' | 'door_close' | 'bell' | 'glass' | 'train' | 'struggle' | 'piano' | 'emote' | 'smoke' | 'coins' | 'thunder';
+  kind:
+    | 'gunshot' | 'scream' | 'door_open' | 'door_close' | 'bell' | 'glass' | 'train' | 'struggle' | 'piano' | 'emote' | 'smoke' | 'coins' | 'thunder'
+    | 'trap' | 'splash' | 'explosion';
   x: number;
   y: number;
   level: Level;
@@ -255,17 +305,27 @@ export interface TrialState {
   /** The viewer's own vote; undefined = has not voted. */
   myVote?: PlayerId | null;
   accusationsLeft: number;
+  /** Those who asked to skip the rest of the discussion. */
+  ready: PlayerId[];
+  /** What brought the town together. */
+  call: { kind: 'body' | 'bell' | 'exposed'; by: PlayerId | null };
   verdict: { condemned: PlayerId | null; reason: 'majority' | 'tie' | 'abstain' | 'no_accusation'; tally: Record<string, number>; role: RoleId | null } | null;
 }
 
-/** The morning paper: a procedurally written, deliberately partial account of the night. */
-export interface DawnReport {
+/** The extra edition handed out at every meeting: a deliberately partial account of what happened since the last one. */
+export interface NewsReport {
   round: number;
+  clock: string;
+  /** What made the presses run. 'exposed': the town finished its missions and the paper names the outlaws. */
+  cause: 'body' | 'bell' | 'exposed';
   paperName: string;
   headline: Msg;
   /** Tone drives the illustration. */
   articles: { text: Msg; tone: NotificationTone; illustration: string }[];
-  deaths: { playerId: PlayerId; role: RoleId | null; placeName: string }[];
+  /** `from` and `to`: when it must have happened. Empty strings while nobody has found the body. */
+  deaths: { playerId: PlayerId; role: RoleId | null; placeName: string; from: string; to: string }[];
+  /** Named by the paper. */
+  outlaws: PlayerId[];
 }
 
 /** Everything is revealed at the end, including the replay used by the "A Verdade" screen. */
@@ -324,7 +384,7 @@ export interface ServerEvents {
   /** The recipient no longer holds this piece. A robbed player is told only when they notice the theft. */
   'evidence:lost': { id: string };
   'trial:state': TrialState | null;
-  'game:dawn': DawnReport;
+  'game:news': NewsReport;
   'game:result': GameResult;
   'chat:message': ChatMessage;
   'shootout:state': ShootoutState;

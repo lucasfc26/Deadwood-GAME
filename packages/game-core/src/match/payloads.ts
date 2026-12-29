@@ -1,5 +1,9 @@
 import type { GameStart, PhaseInfo, PublicPlayer, SelfState } from '@deadwood/protocol';
+import { SABOTAGE_IDS } from '@deadwood/shared';
 import { abilityStates } from './abilities.js';
+import { clockSpan } from './core.js';
+import { crisisState, freezesAt, isFreezing, sabotageBlocked, sabotageReadyAt } from './crisis.js';
+import { missionProgress } from './errands.js';
 import { viewOf } from './evidence.js';
 import { objectivesOf } from './goals.js';
 import type { Match, Player } from './state.js';
@@ -11,7 +15,7 @@ export function phaseInfo(m: Match): PhaseInfo {
   return {
     phase: m.phase, round: Math.max(1, m.round), startedAt: m.phaseStartedAt, endsAt: m.phaseEndsAt, serverNow: m.now, weather: m.weather,
     events: m.events.filter((e) => e.started).map((e) => ({ id: e.def.id, endsAt: Math.round(e.endsAt) })),
-    darkBuildings: [...m.darkBuildings],
+    darkBuildings: [...m.darkBuildings], clock: clockSpan(m), missions: missionProgress(m), bellReadyAt: m.bellReadyAt, crisis: crisisState(m),
   };
 }
 
@@ -26,9 +30,12 @@ export function publicPlayers(m: Match): PublicPlayer[] {
 export function selfState(m: Match, p: Player): SelfState {
   const statuses: SelfState['statuses'] = [];
   if (p.detainedUntil > m.now) statuses.push({ id: 'detained', until: p.detainedUntil });
-  if (p.poison?.felt) statuses.push({ id: 'poisoned', until: m.phaseEndsAt });
-  if (p.protections.some((x) => x.visible && x.charges > 0)) statuses.push({ id: 'protected', until: m.phaseEndsAt });
-  if (p.blessedBy) statuses.push({ id: 'blessed', until: m.phaseEndsAt });
+  if (p.trappedUntil > m.now) statuses.push({ id: 'trapped', until: p.trappedUntil });
+  if (p.alive && isFreezing(m, p) && !m.world.isIndoors(p.pos)) statuses.push({ id: 'freezing', until: freezesAt(m, p) });
+  if (p.poison) statuses.push({ id: 'poisoned', until: p.poison.diesAt });
+  const shield = p.protections.find((x) => x.visible && x.charges > 0);
+  if (shield) statuses.push({ id: 'protected', until: shield.until });
+  if (p.blessing) statuses.push({ id: 'blessed', until: p.blessing.until });
   if (p.hidden) statuses.push({ id: 'hidden', until: m.phaseEndsAt });
   return {
     role: p.role.id, faction: p.faction, alive: p.alive,
@@ -41,6 +48,11 @@ export function selfState(m: Match, p: Player): SelfState {
       ...(p.role.tags.includes('lockpick') ? [{ id: 'lockpick', itemKey: 'item.lockpick', count: 1 }] : []),
       ...[...p.items].map(([id, count]) => ({ id, itemKey: `item.${id}`, count })),
     ],
+    task: p.interacting?.task ? { itemId: p.interacting.item.id, ...p.interacting.task } : null,
+    bells: m.exposed ? null : p.bells,
+    ...(p.faction === 'GANG' ? {
+      sabotage: SABOTAGE_IDS.filter((id) => m.settings.sabotage.enabled.includes(id)).map((id) => ({ id, readyAt: sabotageReadyAt(m, p, id), blocked: sabotageBlocked(m, p, id) })),
+    } : {}),
   };
 }
 

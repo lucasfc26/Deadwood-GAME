@@ -24,7 +24,7 @@ O bando sempre tem pelo menos um ofício capaz de matar. Com menos de três fora
 ### Modos
 
 - **História:** todos os ofícios, voto aberto, maioria absoluta, empate não condena ninguém.
-- **Caçada:** noites mais longas, duas acusações por pessoa, mais eventos de recompensa e só ofícios de perseguição e investigação.
+- **Caçada:** noites um pouco mais longas, duas acusações por pessoa, mais eventos de recompensa e só ofícios de perseguição e investigação.
 - **Caos:** mais neutros, um evento por oportunidade, votação obrigatória por maioria simples, desempate em segundo turno, e
   o ofício de quem morre fora do julgamento não é revelado.
 - **Bang Bang e Rescue:** tiroteios, sem segredos nem votação. Ver "Tiroteios".
@@ -53,20 +53,57 @@ O bando sempre tem pelo menos um ofício capaz de matar. Com menos de três fora
   sai; só pode se esconder de novo 6 segundos depois. Andar ou mirar também tira de lá.
 - **Sentar, beber e tocar o sino** também funcionam. Não dão vantagem.
 
-## A rodada
+## O dia
 
-| Fase | Duração | O que acontece |
+O dia vira noite sem interromper nada: missões, habilidades e sabotagens valem a qualquer hora, cada uma com o seu tempo de espera.
+O jogo só para quando alguém chama uma reunião.
+
+| Etapa | Duração | O que acontece |
 |---|---|---|
-| Preparação | 30 s | Só na abertura: conhecer a cidade e o próprio ofício. |
-| Dia | 180 s | Recados, conversas, investigação. |
-| Noite | 120 s | Visão curta. É quando o bando age. |
-| Amanhecer | 30 s | Venenos e investigações se resolvem; sai o jornal. |
-| Discussão | 100 s | Todos são levados à delegacia. Acusações e, depois, defesas de 20 s. |
-| Votação | 35 s | Fecha antes, 1,5 s depois do último voto. |
-| Resolução | 14 s | Últimas palavras e veredito. |
+| Preparação | 12 s | Só na abertura: conhecer a cidade e o próprio ofício. |
+| Dia | 90 s | Relógio da cidade de 6h às 18h. |
+| Noite | 70 s | De 18h às 6h, com visão curta e lampiões acesos. |
+| Reunião | 7 s | Todos são levados à delegacia. O relógio da cidade para. |
+| Discussão | 50 s | Provas e acusações. Acaba antes se todos os vivos apertarem **Pronto para votar**. Defesas de 12 s. |
+| Votação | 25 s | Fecha antes, 1,5 s depois do último voto. |
+| Resolução | 9 s | Últimas palavras e veredito. |
 
-A partida termina no máximo na rodada 8. Todos andam livremente de dia, à noite e ao amanhecer, e ninguém é mandado para casa
-ao anoitecer. O único teletransporte do jogo é a reunião do julgamento, que congela todos até o fim da resolução.
+Depois da reunião, todos voltam à cidade e o relógio continua. A partida termina no máximo no dia 8.
+
+## Missões
+
+- Cada pessoa recebe **8 missões** (de 1 a 12, à escolha do anfitrião), com um ou mais passos em lugares diferentes. As do Bando e
+  dos neutros são de fachada: podem ser feitas para disfarçar, mas não contam na barra da cidade.
+- Cada passo abre um **trabalho na tela**: martelar no tempo certo, bombear, separar volumes, transmitir em código, abrir o segredo do
+  cofre ou limpar. Leva pelo menos 2,5 s. Andar larga o trabalho.
+- A barra no topo soma as missões da Cidade. **Quando ela enche, o jornal publica os nomes dos foras da lei**, e a cidade é chamada na
+  hora para votar. O anfitrião pode desligar isso.
+- Quem morre continua cumprindo as próprias missões como fantasma, se a regra de fantasmas estiver ligada.
+- Cada missão completa rende alguns dólares, e várias dão um **recibo** com o horário, que serve de álibi.
+
+## Corpos, sino e reunião
+
+- **Corpo:** quem chega a 3,5 passos de um corpo pode avisar a cidade (tecla R). A reunião começa na hora.
+- **Sino:** cada pessoa tem uma badalada por partida para convocar uma reunião de emergência. Não funciona durante incêndio, nevasca ou
+  vazamento, nem nos 20 s depois de uma reunião.
+- Uma reunião encerra a crise em andamento.
+- O **jornal** sai em toda reunião: diz quem morreu, onde e **entre que horas**, quais crises houve e quem ajudou. O intervalo da hora da
+  morte aumenta com o tempo que o corpo levou para ser achado.
+
+## Sabotagem
+
+Só o Bando sabota. A primeira é liberada 25 s depois do começo, e há 45 s de espera entre uma e outra, comum a todo o Bando. Só existe
+uma crise por vez. O anfitrião escolhe quais valem, a espera e o tempo para resolver (75 s).
+
+| Sabotagem | O que acontece | Como resolver | Se ninguém resolver |
+|---|---|---|---|
+| **Incêndio** | O prédio mais próximo (até 5 passos) pega fogo 5 s depois. Perto da metade do tempo, espalha-se para o vizinho. | Encher o balde em qualquer água e jogar nas chamas, várias vezes | A cidade queima, e o **Bando vence** |
+| **Vazamento** | A água corre para o fio do telégrafo. | Duas pessoas ao mesmo tempo, uma no registro e outra no fio. Com até quatro vivos, uma ponta de cada vez | Explosão, e o **Bando vence** |
+| **Nevasca** | Aviso de 18 s e, depois, metade do tempo de resolução com neve. | Ficar dentro de qualquer prédio | Quem passa 14 s na rua **morre congelado**, inclusive do Bando |
+| **Apagão** | Os lampiões se apagam. Só à noite. | Reacender três lampiões em cantos diferentes | Acaba sozinho |
+| **Armadilha** | Prende por 13 s o próximo que pisar. Três por pessoa, espera de 30 s à parte. O Bando enxerga as suas. | Outra pessoa solta, com E | Solta-se sozinho |
+
+Quem acende o fogo derrama óleo e pode deixar uma pista no lugar. Quem ajuda numa crise ganha US$ 2 e o nome no jornal.
 
 ## Ver e ser visto
 
@@ -85,20 +122,21 @@ Não existe corrida: todos andam na mesma velocidade, 4,65 passos por segundo, i
 - **Livro de entradas:** cada edifício registra quem entrou e saiu. Registros e arquivos consultam esses dados em parte.
 - **Pegadas:** dependem do terreno e do tempo e envelhecem. Cada desenho de sola é usado por **pelo menos duas pessoas**.
 - **Testemunhas:** quem tinha linha de visão recebe o que de fato percebeu: nome, silhueta ou só um barulho.
-- **Corpos:** ficam onde caíram até serem achados. Podem ser examinados, carregados e escondidos.
-- **Provas:** cada uma tem origem e confiabilidade. São pessoais até serem mostradas no julgamento. Uma prova adulterada chega
+- **Corpos:** ficam onde caíram até a reunião seguinte. Podem ser examinados, carregados e escondidos.
+- **Provas:** cada uma tem lugar, **hora da cidade**, origem e confiabilidade. São pessoais até serem mostradas no julgamento. Uma prova adulterada chega
   ao destinatário idêntica a uma verdadeira.
+
+- **Quem eu vi:** o caderno anota sozinho as pessoas que você enxergou com clareza, com lugar e hora. É só seu e vem apenas do que
+  apareceu na sua tela.
 
 ## Objetos da cidade
 
 Tudo em que se pode mexer faz alguma coisa: dá informação, muda a cena ou deixa rastro. É preciso estar perto, do mesmo lado da
 parede e com o caminho livre. Andar interrompe a ação.
 
-- **Recados:** todo dia cada um recebe um pequeno roteiro público (buscar aqui, entregar ali). Completá-lo paga alguns dólares e
-  rende um **recibo**, que serve de álibi.
-- **Clínica:** cura veneno enquanto houver estoque (um frasco por rodada, mais um a cada seis jogadores).
+- **Clínica:** cura veneno enquanto houver estoque (repõe um frasco por dia, mais um a cada seis jogadores).
 - **Ferreiro:** troca a sola das botas e corta algemas.
-- **Cemitério:** o corpo achado é velado ali por uma rodada e depois enterrado.
+- **Cemitério:** o corpo achado é velado ali por um dia e depois enterrado.
 
 ### Andar, sentar e se esconder
 
@@ -109,15 +147,16 @@ parede e com o caminho livre. Andar interrompe a ação.
 
 ### Seta amarela
 
-O recado pendente é indicado por uma seta e uma trilha que seguem o caminho a pé, por um contorno amarelo no próximo objeto ou
-porta e por uma marca no mapa. Só o dono do recado vê isso. As dicas do topo da tela podem ser desligadas nas configurações.
+Uma seta e uma trilha levam a pé até a missão mais próxima, com contorno amarelo no próximo objeto ou porta. As outras missões aparecem no
+mapa. Durante uma crise, a seta leva ao que é preciso fazer: água, chamas, registro, lampião ou uma porta aberta na nevasca. Só o dono
+vê a sua seta. As dicas do topo da tela podem ser desligadas nas configurações.
 
 ## Bots
 
 - O anfitrião os adiciona e remove no lobby. O nome começa sempre com "Bot" e eles nunca viram anfitrião.
 - Sabem apenas o que um jogador na mesma posição saberia: recebem as mesmas mensagens filtradas.
 - Uma sala sem nenhuma pessoa é encerrada, mesmo com bots.
-- Quando há uma só pessoa na partida, os bots não usam habilidades contra ela na primeira rodada.
+- Quando há uma só pessoa na partida, os bots não usam habilidades contra ela no primeiro dia e só sabotam a cidade depois de 40 segundos.
 
 ## Combate e proteção
 
@@ -125,27 +164,24 @@ O golpe tem preparo visível, exige alcance e linha de visão até o fim e falha
 proteções (vigília, chapa, ás na manga, colete), depois a morte, que deixa corpo, pistas, barulho e testemunhas. Quem
 sobrevive descobre que foi atacado, e por quem, se viu o rosto.
 
-Nos primeiros segundos da noite (até 12 s, nunca mais de um quinto dela) nenhuma arma pode ser usada.
+A espera entre um ataque e outro é de 35 s, à escolha do anfitrião. Nos 12 s depois da abertura e de cada reunião, nenhuma arma pode ser
+usada. Com quatro jogadores as esperas de quem mata são 1,6 vez maiores.
 
-**Veneno:** o mal-estar aparece no amanhecer seguinte e a morte vem no outro, a menos que haja cura no meio.
+**Veneno:** o mal-estar aparece em 12 segundos e a morte vem 50 segundos depois, a menos que haja cura no meio.
 
-**Detenção:** quem está algemado não usa habilidades nem se esconde, só anda, senta e procura o ferreiro. Toda detenção acaba ao
-amanhecer, então todos os vivos chegam livres ao julgamento. Se uma regra futura mantiver alguém detido até a votação, essa
-pessoa pode falar, mas não votar, e não entra na conta da maioria.
+**Detenção:** quem está algemado não usa habilidades nem se esconde, só anda, senta e procura o ferreiro.
 
-## Jornal da manhã
+## O que o jornal não conta
 
-Conta parte da noite: mortos encontrados, desaparecidos, barulhos, portas arrombadas, mexericos inofensivos. Não aponta
-culpados e não menciona o que ninguém percebeu: um veneno ainda curável, um ataque frustrado, um ofício que as regras mantêm
-oculto. Quem morreu sem ser encontrado sai como **desaparecido**, sem local.
-
-Até o jornal sair, uma morte é segredo. Mandar uma carta para um morto não revela nada.
+Não aponta culpados, a não ser quando as missões da cidade terminam. Também não menciona o que ninguém percebeu: um veneno ainda
+curável, um ataque frustrado, um ofício que as regras mantêm oculto. Quem morreu sem ser encontrado sai como **corpo não encontrado**,
+sem local. Mandar uma carta para um morto não revela nada.
 
 ## Julgamento
 
 Acontece no salão da delegacia, diante das celas, da reunião ao veredito.
 
-1. **Reunião** (3 s).
+1. **Reunião** (7 s), com o motivo: corpo, sino ou nomes publicados. Neste último caso, vai direto à votação.
 2. **Acusações:** uma por pessoa. Os três mais acusados vão a votação.
 3. **Defesa:** só o acusado da vez fala no canal do julgamento. Ele pode encerrar antes.
 4. **Votação:** ninguém vota em si mesmo. O voto pode mudar até fechar.
@@ -191,14 +227,14 @@ onde caíram.
 
 ## Fim de jogo
 
-Conferido depois de cada morte e saída. De dia e à noite, a partida acaba 2,5 s depois do fato; durante o amanhecer e o
-julgamento, espera o fim da fase.
+Conferido depois de cada morte e saída. Na rua, a partida acaba 2,5 s depois do fato; durante o julgamento, espera o fim da etapa.
 
 1. Todos foram embora: **partida abandonada**, ninguém vence.
 2. Ninguém vivo: **ninguém vence** pelas facções.
 3. Nenhum fora da lei vivo e algum cidadão vivo: **vence a Cidade**. Se só restarem neutros, nenhuma facção vence.
 4. Bando vivo em número igual ou maior que o de todos os outros vivos: **vence o Bando**.
-5. Fim da última rodada: vence quem preservou a maior parte da sua gente. Empate favorece a lei.
+5. Incêndio ou vazamento não resolvido: **vence o Bando**.
+6. Fim do último dia: vence quem preservou a maior parte da sua gente. Empate favorece a lei.
 
 Os membros mortos vencem com a própria facção. Metas de neutros são contadas à parte e **podem ser simultâneas** a qualquer
 resultado, inclusive a um empate.
@@ -217,7 +253,7 @@ facção vença e não recebe recompensa. Para a contagem de vitória, ela deixa
 | Vencer | 25 | 60 | 1 |
 | Sobreviver | 8 | 15 | 1 |
 | Meta do ofício | 15 | 30 | 1 |
-| Recado cumprido | 4 | 8 | 6 |
+| Missão cumprida | 4 | 8 | 6 |
 | Voto certeiro | 5 | 12 | 4 |
 | Desmascarar fora da lei | 6 | 15 | 3 |
 | Habilidade bem-sucedida | 2 | 6 | 6 |

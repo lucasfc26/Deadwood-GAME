@@ -114,7 +114,11 @@ export function stepEvents(m: Match): boolean {
     if (!e.started && m.now >= e.startsAt) {
       e.started = true;
       changed = true;
-      if (e.def.weather) m.weather = e.def.weather;
+      if (e.def.weather) {
+        // Under a snowstorm nobody notices; it shows once that has passed.
+        if (m.crisis?.kind === 'storm') m.crisis.weather = e.def.weather;
+        else m.weather = e.def.weather;
+      }
       for (const fx of e.def.effects) EFFECTS[fx.type]?.start(m, e, fx);
       notify(m, m.players, 'event', msg(e.def.descKey), { icon: e.def.icon });
       record(m, 2, msg('timeline.event', { event: msg(e.def.nameKey) }), [], m.map.plaza);
@@ -133,6 +137,13 @@ function endEvent(m: Match, e: ActiveEvent): void {
   for (const fx of e.def.effects) EFFECTS[fx.type]?.stop(m, e, fx);
   notify(m, m.players, 'event', msg('notify.event_over', { event: msg(e.def.nameKey) }), { icon: e.def.icon });
   audit(m, 'event_end', null, null, { event: e.def.id });
+}
+/** They wait outside while the town is in court. */
+export function shiftEvents(m: Match, ms: number): void {
+  for (const e of m.events) {
+    e.startsAt += ms;
+    e.endsAt += ms;
+  }
 }
 /** Events never outlive the phase that hosted them. */
 export function closeEvents(m: Match): void {

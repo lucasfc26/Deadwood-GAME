@@ -1,7 +1,7 @@
 import { ABILITIES_BY_ID } from '@deadwood/game-data';
 import { standingSpot } from './interact.js';
-import type { GameStart, PublicPlayer, SelfState, Snapshot, TrialState } from '@deadwood/protocol';
-import type { EvidenceView, Interactable, Phase, PlayerId, Rng, TownMap, WorldPos } from '@deadwood/shared';
+import type { CrisisSite, GameStart, PhaseInfo, PublicPlayer, SelfState, Snapshot, TrialState } from '@deadwood/protocol';
+import type { EvidenceView, Interactable, Phase, PlayerId, Rng, SabotageId, TownMap, WorldPos } from '@deadwood/shared';
 import type { MatchEngine, Outbound, World } from '../contracts.js';
 
 /**
@@ -13,6 +13,7 @@ export class Agent {
   self: SelfState;
   players: PublicPlayer[];
   phase: Phase;
+  info: PhaseInfo;
   trial: TrialState | null = null;
   snap: Snapshot | null = null;
   readonly evidence = new Map<string, EvidenceView>();
@@ -28,6 +29,12 @@ export class Agent {
   private last = { x: 0, y: 0 };
   private nonce = 0;
   private quarry: PlayerId | null = null;
+  /** When the job in hand will be done. */
+  private workUntil: { item: string; at: number } | null = null;
+  private bucket = false;
+  /** Whether this one runs to help this time. Outlaws prefer to be seen helping only now and then. */
+  private helping: { crisis: string; yes: boolean } | null = null;
+  private readonly ghosts: boolean;
 
   constructor(
     readonly id: PlayerId, start: GameStart, private readonly engine: MatchEngine, protected readonly world: World, protected readonly rng: Rng,
@@ -35,12 +42,15 @@ export class Agent {
     this.self = start.self;
     this.players = start.players;
     this.phase = start.phase.phase;
+    this.info = start.phase;
+    this.ghosts = start.settings.rules.ghosts;
     for (const p of start.players) this.names.set(p.name, p.id);
   }
 
   receive(o: Outbound): void {
     if (o.event === 'game:self') this.self = o.payload;
     else if (o.event === 'game:players') this.players = o.payload;
+    else if (o.event === 'game:news') for (const id of o.payload.outlaws) this.suspicion.set(id, 100);
     else if (o.event === 'trial:state') this.trial = o.payload;
     else if (o.event === 'game:phase') {
       if (o.payload.phase !== this.phase) {
@@ -49,6 +59,7 @@ export class Agent {
         this.quarry = null;
       }
       this.phase = o.payload.phase;
+      this.info = o.payload;
     } else if (o.event === 'evidence:found') this.learn(o.payload);
   }
   private learn(e: EvidenceView): void {
@@ -69,17 +80,188 @@ export class Agent {
   /** Called four times a second with a fresh snapshot. */
   think(snap: Snapshot): void {
     this.snap = snap;
-    if (!this.self.alive) return;
+    const roaming = this.phase === 'DAY' || this.phase === 'NIGHT';
+    if (!this.self.alive) {
+      // Unfinished business.
+      if (!roaming || !this.ghosts || this.self.faction !== 'TOWN' || this.work()) return;
+      return this.wander();
+    }
     if (this.phase === 'DISCUSSION' || this.phase === 'VOTING') return this.debate();
-    if (this.phase !== 'DAY' && this.phase !== 'NIGHT') return this.stop();
+    if (!roaming) return this.stop();
+    if (this.self.statuses.some((x) => x.id === 'trapped' || x.id === 'detained')) return this.stop();
+    if (this.work()) return;
     if (snap.you.busyUntil > snap.t) {
       if (snap.you.anim === 'hit') this.follow();
       return;
     }
+    if (this.answerCrisis()) return;
+    if (this.mayStrike() && this.sabotage()) return;
     if (this.tryAbility()) return;
+    if (this.report()) return;
+    if (this.freeFriend()) return;
     if (this.quarry && this.follow()) return;
     this.plan();
     this.wander();
+  }
+
+  /** The job in hand. Returns true while there is one. */
+  private work(): boolean {
+    const task = this.self.task;
+    const s = this.snap!;
+    if (!task) return false;
+    if (this.workUntil?.item !== task.itemId || this.workUntil.at < task.readyAt) this.workUntil = { item: task.itemId, at: Math.max(task.readyAt, s.t) + this.rng.range(500, 4500) };
+    // Nobody finishes hammering while the town burns.
+    if (this.self.alive && this.info.crisis && this.willHelp()) return false;
+    if (s.t < this.workUntil.at) return true;
+    this.workUntil = null;
+    this.send({ type: 'interact', data: { targetId: task.itemId, option: 'done' } });
+    return true;
+  }
+
+  private goTo(at: WorldPos): boolean {
+    const s = this.snap!;
+    if (this.path.length === 0) this.path = this.world.findPath(s.you, at) ?? [];
+    return this.walk();
+  }
+  private near(i: Interactable, slack = 0): boolean {
+    const { you } = this.snap!;
+    return i.level === you.level && Math.hypot(i.x - you.x, i.y - you.y) <= i.radius + slack;
+  }
+  private closest<T extends { x: number; y: number }>(list: readonly T[]): T | undefined {
+    const { you } = this.snap!;
+    return [...list].sort((a, b) => Math.hypot(a.x - you.x, a.y - you.y) - Math.hypot(b.x - you.x, b.y - you.y))[0];
+  }
+  private willHelp(): boolean {
+    const c = this.info.crisis!;
+    if (this.helping?.crisis !== c.id) {
+      const chance = c.kind === 'storm' ? 1 : this.self.faction === 'GANG' ? 0.2 : c.kind === 'lights' ? 0.6 : 0.9;
+      this.helping = { crisis: c.id, yes: this.rng.chance(chance) };
+      this.path = [];
+      this.goalItem = null;
+    }
+    return this.helping.yes;
+  }
+  /** Runs to where the town needs hands, or to the nearest roof. */
+  private answerCrisis(): boolean {
+    const c = this.info.crisis;
+    const s = this.snap!;
+    if (!c || !this.willHelp()) return false;
+    if (c.kind === 'storm') {
+      if (this.world.isIndoors(s.you)) {
+        this.stop();
+        return true;
+      }
+      if (this.goalItem !== c.id) {
+        this.goalItem = c.id;
+        const roof = this.closest(this.world.map.interactables.filter((i) => i.level === 0 && i.kind !== 'door' && i.kind !== 'window' && this.world.isIndoors({ x: i.x, y: i.y, level: 0 })));
+        this.path = roof ? (this.world.findPath(s.you, standingSpot(this.world, roof)) ?? []) : [];
+      }
+      if (!this.walk()) this.goalItem = null;
+      return true;
+    }
+    const open = c.sites.filter((x) => x.done < x.need);
+    const mine = open.find((x) => this.near(x.item));
+    if (c.kind === 'fire' && !this.bucket) return this.fetchWater();
+    if (mine && !(c.kind === 'leak' && mine.held > 0 && open.some((x) => x.held === 0) && s.you.anim !== 'interact')) {
+      this.stop();
+      this.goalItem = null;
+      if (s.you.anim === 'interact') return true;
+      const ok = this.send({ type: 'interact', data: { targetId: mine.item.id } });
+      if (c.kind === 'fire') this.bucket = false;
+      // Behind a fence or a wall: walk on to a better spot.
+      if (!ok) this.path = this.world.findPath(s.you, standingSpot(this.world, mine.item)) ?? [];
+      return true;
+    }
+    const wanted = this.pickSite(open);
+    if (!wanted) return false;
+    if (this.goalItem !== wanted.item.id) {
+      this.goalItem = wanted.item.id;
+      this.path = this.world.findPath(s.you, standingSpot(this.world, wanted.item)) ?? [];
+    }
+    if (!this.walk()) this.goalItem = null;
+    return true;
+  }
+  private pickSite(open: CrisisSite[]): CrisisSite | undefined {
+    // Everybody at the same valve helps nobody.
+    const free = open.filter((x) => x.held === 0);
+    const list = free.length > 0 ? free : open;
+    const at = this.closest(list.map((x) => ({ x: x.item.x, y: x.item.y, site: x })));
+    if (this.goalItem && list.some((x) => x.item.id === this.goalItem)) return list.find((x) => x.item.id === this.goalItem);
+    return this.rng.chance(0.65) ? at?.site : this.rng.pick(list);
+  }
+  private fetchWater(): boolean {
+    const s = this.snap!;
+    const spring = this.closest(this.world.map.interactables.filter((i) => i.kind === 'water'));
+    if (!spring) return false;
+    if (this.near(spring)) {
+      this.stop();
+      this.goalItem = null;
+      if (s.you.anim === 'interact') return true;
+      if (this.send({ type: 'interact', data: { targetId: spring.id } })) this.bucket = true;
+      return true;
+    }
+    if (this.goalItem !== spring.id) {
+      this.goalItem = spring.id;
+      this.path = this.world.findPath(s.you, standingSpot(this.world, spring)) ?? [];
+    }
+    if (!this.walk()) this.goalItem = null;
+    return true;
+  }
+
+  /** Whether this mind may do harm yet. */
+  protected mayStrike(): boolean {
+    return true;
+  }
+  private sabotage(): boolean {
+    const s = this.snap!;
+    const watched = s.actors.some((a) => a.seen === 'clear' && !this.self.allies.some((y) => y.id === a.id));
+    // Oil and iron need privacy; the rest is done from afar.
+    const ready = (this.self.sabotage ?? []).filter((x) => !x.blocked && x.readyAt <= s.t && !(watched && (x.id === 'fire' || x.id === 'trap'))).map((x) => x.id);
+    if (ready.length === 0 || !this.rng.chance(0.03)) return false;
+    // A fire is the gang's favourite: it only takes a moment alone beside a wall.
+    const kind: SabotageId = ready.includes('fire') && this.rng.chance(0.4) ? 'fire' : this.rng.pick(ready);
+    return this.send({ type: 'sabotage', data: { kind } });
+  }
+
+  /** Calls the town when there is something to tell: a body, or a crime seen with one's own eyes. */
+  private report(): boolean {
+    const s = this.snap!;
+    const body = s.bodies.find((b) => b.level === s.you.level && b.playerId !== null && this.players.some((p) => p.id === b.playerId && p.alive));
+    if (body && (this.self.faction !== 'GANG' || this.rng.chance(0.01))) {
+      if (Math.hypot(body.x - s.you.x, body.y - s.you.y) > 3) {
+        this.path = [];
+        return this.goTo(this.world.nearestFree(body));
+      }
+      // Whoever was standing over it has some explaining to do.
+      for (const a of s.actors) if (a.seen === 'clear' && Math.hypot(a.x - body.x, a.y - body.y) < 5) this.suspicion.set(a.id, (this.suspicion.get(a.id) ?? 0) + 1.2);
+      return this.send({ type: 'report', data: { bodyId: body.id } });
+    }
+    const sure = this.self.faction === 'TOWN' && this.others().some((p) => (this.suspicion.get(p.id) ?? 0) >= 3);
+    const critical = this.info.crisis !== null && this.info.crisis.kind !== 'lights';
+    if (!sure || critical || this.self.bells === 0 || this.info.bellReadyAt > s.t) return false;
+    const bell = this.world.map.interactables.find((i) => i.kind === 'ring_bell');
+    if (!bell) return false;
+    if (this.near(bell)) {
+      this.stop();
+      this.goalItem = null;
+      return this.send({ type: 'interact', data: { targetId: bell.id } });
+    }
+    if (this.goalItem !== bell.id) {
+      this.goalItem = bell.id;
+      this.path = this.world.findPath(s.you, standingSpot(this.world, bell)) ?? [];
+    }
+    return this.walk();
+  }
+  private freeFriend(): boolean {
+    const s = this.snap!;
+    const trap = s.traps?.find((t) => t.sprung && !t.yours && t.level === s.you.level && Math.hypot(t.x - s.you.x, t.y - s.you.y) < 7);
+    if (!trap) return false;
+    if (Math.hypot(trap.x - s.you.x, trap.y - s.you.y) < 1.5) {
+      this.stop();
+      return this.send({ type: 'interact', data: { targetId: trap.id } });
+    }
+    this.path = [];
+    return this.goTo(this.world.nearestFree(trap));
   }
 
   /** Somebody this mind leaves alone, whatever its role asks for. */
@@ -107,18 +289,19 @@ export class Agent {
     this.stop();
     const t = this.trial;
     if (!t) return;
+    if (t.stage === 'discussion' && !t.ready.includes(this.id) && this.rng.chance(0.012)) this.send({ type: 'rest', data: {} });
     if (t.stage === 'discussion' && this.rng.chance(0.05)) {
       const mine = [...this.evidence.values()].filter((e) => !e.sharedBy && e.text.params?.['name'] && !this.self.allies.some((a) => this.names.get(String(e.text.params?.['name'])) === a.id));
-      if (mine.length > 0) this.send({ type: 'share_evidence', data: { evidenceId: this.rng.pick(mine).id } });
+      if (mine.length > 0 && (t.accusationsLeft === 0 || this.rng.chance(0.6))) this.send({ type: 'share_evidence', data: { evidenceId: this.rng.pick(mine).id } });
       else if (t.accusationsLeft > 0) {
-        const target = this.mostSuspicious(this.others().map((p) => p.id)) ?? (this.rng.chance(0.15) ? this.rng.pick(this.others()).id : null);
+        const target = this.mostSuspicious(this.others().map((p) => p.id).filter((id) => !t.accusations.some((a) => a.by === this.id && a.target === id))) ?? (this.rng.chance(0.1) ? this.rng.pick(this.others()).id : null);
         if (target) this.send({ type: 'accuse', data: { targetId: target } });
       }
     }
     if (t.stage === 'voting' && t.myVote === undefined && this.rng.chance(0.2)) {
       const options = t.candidates.filter((c) => c !== this.id);
       const enemies = options.filter((c) => !this.self.allies.some((a) => a.id === c));
-      const wanted = this.mostSuspicious(enemies) ?? (enemies.length > 0 && this.rng.chance(0.45) ? this.rng.pick(enemies) : null);
+      const wanted = this.mostSuspicious(enemies) ?? (enemies.length > 0 && t.accusations.length > 0 && this.rng.chance(0.35) ? this.rng.pick(enemies) : null);
       if (!this.send({ type: 'vote', data: { targetId: wanted } }) && options.length > 0) this.send({ type: 'vote', data: { targetId: this.rng.pick(options) } });
     }
   }
@@ -127,7 +310,7 @@ export class Agent {
     const s = this.snap!;
     if (!this.rng.chance(0.5)) return false;
     for (const a of this.rng.shuffle(this.self.abilities)) {
-      if (a.blocked || a.readyAt > s.t || a.usesLeftMatch === 0 || a.usesLeftPhase === 0) continue;
+      if (a.blocked || a.readyAt > s.t || a.usesLeftMatch === 0) continue;
       const def = ABILITIES_BY_ID.get(a.abilityId)!;
       // Nobody robs, drags or burns anything in front of an audience, or almost nobody.
       const watched = s.actors.some((x) => !this.self.allies.some((y) => y.id === x.id));
@@ -166,7 +349,7 @@ export class Agent {
       } else if (def.target === 'place') {
         const b = this.rng.pick(this.world.map.buildings);
         const d = Math.hypot(Math.max(b.rect.x - s.you.x, 0, s.you.x - b.rect.x - b.rect.w), Math.max(b.rect.y - s.you.y, 0, s.you.y - b.rect.y - b.rect.h));
-        if (d > range) continue;
+        if (d > range || (def.targetRules.range === null && !this.rng.chance(0.2))) continue;
         target['placeId'] = b.id;
       } else if (def.id === 'drop_body' && !this.rng.chance(0.02)) continue;
       if (this.send({ type: 'ability', data: { abilityId: a.abilityId, target } })) return true;
@@ -212,7 +395,7 @@ export class Agent {
     if (this.path.length === 0) {
       const item = this.goalItem ? map.interactables.find((i) => i.id === this.goalItem) : undefined;
       this.goalItem = null;
-      if (item && item.level === s.you.level && Math.hypot(item.x - s.you.x, item.y - s.you.y) <= item.radius) {
+      if (item && this.near(item) && item.kind !== 'ring_bell') {
         this.stop();
         this.send({ type: 'interact', data: { targetId: item.id } });
         return;
@@ -228,7 +411,14 @@ export class Agent {
 
   /** Where to go when nothing presses. */
   protected somewhere(): Interactable | undefined {
-    return this.rng.pick(this.world.map.interactables.filter((i) => i.kind !== 'door' && i.kind !== 'window'));
+    const { map } = this.world;
+    if (!this.self.alive || this.rng.chance(0.8)) {
+      const jobs = this.self.objectives.flatMap((o) => (o.kind === 'errand' && !o.done && o.at ? [o.at] : []));
+      const job = this.closest(jobs);
+      if (job) return map.interactables.find((i) => i.id === job.itemId);
+      if (!this.self.alive) return undefined;
+    }
+    return this.rng.pick(map.interactables.filter((i) => i.kind !== 'door' && i.kind !== 'window' && i.kind !== 'ring_bell'));
   }
 
   private walk(): boolean {
@@ -254,6 +444,10 @@ export class Agent {
     if (Math.hypot(this.last.x - s.you.x, this.last.y - s.you.y) < 0.05) this.stuck++;
     else this.stuck = 0;
     this.last = { x: s.you.x, y: s.you.y };
+    if (this.stuck >= 2 && !this.self.alive) {
+      this.path = [];
+      this.stuck = 0;
+    }
     if (this.stuck >= 2) {
       const doors = this.world.map.interactables.filter((i) => i.kind === 'door' && i.refId && !s.openDoors.includes(i.refId) && i.level === s.you.level && Math.hypot(i.x - s.you.x, i.y - s.you.y) <= i.radius);
       if (doors.length > 0) this.send({ type: 'interact', data: { targetId: doors[0]!.id } });

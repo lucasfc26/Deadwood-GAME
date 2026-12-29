@@ -108,10 +108,13 @@ export interface Prop {
   buildingId: string | null;
 }
 
-export const INTERACT_KINDS = [
+/** What a generated town offers. */
+export const TOWN_INTERACT_KINDS = [
   'door', 'window', 'stairs', 'search', 'sit', 'read_notice', 'drink', 'play_piano', 'gamble', 'pray', 'ring_bell',
-  'archive', 'wanted_board', 'vault', 'documents', 'medicine', 'forge', 'grave', 'mailbox', 'ticket', 'hide', 'work',
+  'archive', 'wanted_board', 'vault', 'documents', 'medicine', 'forge', 'grave', 'mailbox', 'ticket', 'hide', 'work', 'water',
 ] as const;
+/** Never part of a map: a crisis or a trap puts these there while it lasts. */
+export const INTERACT_KINDS = [...TOWN_INTERACT_KINDS, 'douse', 'valve', 'wire', 'relight', 'untrap'] as const;
 export type InteractKind = (typeof INTERACT_KINDS)[number];
 
 export interface Interactable {

@@ -12,6 +12,7 @@ import { boot } from '../account';
 import { GameClient } from '../gameClient';
 import { ServicesProvider } from '../services';
 import { DevBackend, type Fault } from './backend';
+import { playJob } from './play';
 import type { LocalMatch } from './localMatch';
 
 const q = new URL(location.href).searchParams;
@@ -26,7 +27,7 @@ let art: Promise<ArtBaker> | null = null;
 const loadArt = () => (art ??= import('../../art').then((m) => m.createArtBaker()));
 const game = new GameClient({ socket: back.socket, rest: back.rest, audio, loadArt, loadView: () => import('../../game').then((m) => m.createGameView) });
 game.bind();
-Object.assign(window, { back, game, useMatch, useUi, useRoom, useSettings });
+Object.assign(window, { playJob, back, game, useMatch, useUi, useRoom, useSettings });
 
 useSettings.setState({ volumes: { master: 0, music: 0, sfx: 0, ambience: 0 }, motion: q.get('motion') === 'reduced' ? 'reduced' : 'full', safeColors: q.get('colors') === 'safe', highContrast: q.has('contrast'), textScale: Number(q.get('text') ?? 1), chatOpen: q.get('chat') !== '0', roleOpen: true, minimapOpen: true });
 
@@ -43,7 +44,9 @@ const SCENES: Record<string, Scene> = {
   info: { role: 'bandit', when: phase('DAY', 2), panel: 'info' }, abilities: { role: 'doctor', when: phase('NIGHT'), panel: 'abilities' }, pause: { role: 'doctor', when: phase('DAY'), panel: 'settings' },
   trial: { role: 'priest', when: (m) => trial('discussion')(m) && (m.mine.trial?.accusations.length ?? 0) > 0 }, defense: { role: 'priest', when: trial('defense') }, voting: { role: 'sheriff', when: (m) => trial('voting')(m) && (m.mine.trial?.votesCast ?? 0) > 1 },
   lastwords: { role: 'sheriff', when: trial('last_words') }, verdict: { role: 'sheriff', when: (m) => trial('verdict')(m) && m.mine.trial?.verdict?.condemned != null }, 'verdict-free': { role: 'sheriff', when: (m) => trial('verdict')(m) && m.mine.trial?.verdict?.condemned === null },
-  dawn: { role: 'bartender', when: (m) => m.mine.phase === 'DAWN' && m.engine.phase().round >= Number(q.get('round') ?? 1) && m.mine.self.alive && m.mine.players.some((p) => !p.alive) }, ghost: { role: 'undertaker', when: (m) => !m.mine.self.alive && (m.mine.phase === 'DAY' || m.mine.phase === 'NIGHT') },
+  meeting: { role: 'bartender', when: (m) => trial('gathering')(m) && m.mine.players.some((p) => !p.alive) }, news: { role: 'bartender', when: (m) => trial('discussion')(m) && m.mine.players.some((p) => !p.alive) },
+  crisis: { role: 'bartender', when: (m) => { const c = m.engine.phase().crisis; return c != null && (!q.get('kind') || c.kind === q.get('kind')) && m.mine.self.alive && m.now - c.startedAt > 4000; } },
+  sabotage: { role: 'bandit', when: phase('DAY') }, task: { role: 'bartender', when: (m) => m.mine.self.task !== null && (!q.get('kind') || m.mine.self.task?.kind === q.get('kind')) }, diary: { role: 'detective', when: phase('DAY'), panel: 'notebook' }, ghost: { role: 'undertaker', when: (m) => !m.mine.self.alive && (m.mine.phase === 'DAY' || m.mine.phase === 'NIGHT') },
   result: { role: 'sheriff', when: (m) => m.engine.finished }, truth: { role: 'sheriff', when: (m) => m.engine.finished },
 };
 

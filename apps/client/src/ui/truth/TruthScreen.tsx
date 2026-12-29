@@ -303,4 +303,4 @@ export function TruthScreen({ result, onClose }: { result: GameResult; onClose: 
     </main>
   );
 }
-const bandOf = (p: Phase): string => (p === 'NIGHT' ? 'night' : p === 'DAWN' ? 'dawn' : p === 'DAY' || p === 'PREPARATION' ? 'day' : 'trial');
+const bandOf = (p: Phase): string => (p === 'NIGHT' ? 'night' : p === 'DAY' || p === 'PREPARATION' ? 'day' : 'trial');

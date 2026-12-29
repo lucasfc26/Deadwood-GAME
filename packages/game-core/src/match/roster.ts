@@ -94,7 +94,7 @@ export function assignRoles(settings: MatchSettings, players: readonly PlayerId[
   return new Map(seats.map((id, i) => [id, (roles[i] as RoleDef).id]));
 }
 
-export const runtimeOf = (def: AbilityDef): AbilityRuntime => ({ def, readyAt: 0, usedPhase: 0, usedMatch: 0 });
+export const runtimeOf = (def: AbilityDef): AbilityRuntime => ({ def, readyAt: 0, usedMatch: 0 });
 
 /** The gang's knife always has an owner: when its bearer dies, another member finds it under the pillow. */
 export function ensureHeirloom(m: Match): void {
@@ -107,8 +107,8 @@ export function ensureHeirloom(m: Match): void {
     const heir = [...members].sort((a, b) => Number(b.role.tags.includes('killing')) - Number(a.role.tags.includes('killing')) || a.seat - b.seat)[0];
     if (!heir) continue;
     const rt = runtimeOf(def);
-    // It cannot strike twice in the same night just because it changed hands.
-    if (m.phase === 'NIGHT') rt.readyAt = Math.max(m.now + 15000, m.players.reduce((t, p) => Math.max(t, p.abilities.find((a) => a.def.id === def.id && a.usedPhase > 0) ? m.phaseEndsAt : 0), 0));
+    // It cannot strike sooner just because it changed hands.
+    rt.readyAt = Math.max(m.now + 15000, ...m.players.map((p) => p.abilities.find((a) => a.def.id === def.id)?.readyAt ?? 0));
     heir.abilities.push(rt);
     heir.selfDirty = true;
     audit(m, 'heirloom', heir.id, null, { ability: def.id });

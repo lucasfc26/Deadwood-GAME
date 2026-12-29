@@ -1,4 +1,4 @@
-import { BEARD_STYLES, BODY_TYPES, FACE_STYLES, GAME_MODES, MAP_SIZES, HAIR_COLORS, HAIR_STYLES, MAX_TEAMS, ROLE_IDS, SKIN_TONES, TOWN_EVENT_IDS } from '@deadwood/shared';
+import { BEARD_STYLES, BODY_TYPES, FACE_STYLES, GAME_MODES, MAP_SIZES, HAIR_COLORS, HAIR_STYLES, MAX_TEAMS, ROLE_IDS, SABOTAGE_IDS, SKIN_TONES, TOWN_EVENT_IDS } from '@deadwood/shared';
 import { z } from 'zod';
 
 /**
@@ -29,7 +29,8 @@ export const AimInput = z.object({
 });
 export type AimInput = z.infer<typeof AimInput>;
 
-export const InteractCmd = z.object({ nonce, targetId: id, option: z.string().max(32).optional() });
+/** `option` on the job of a mission: 'done' once it is finished, 'stop' to walk away from it. */
+export const InteractCmd = z.object({ nonce, targetId: id, option: z.enum(['done', 'stop']).optional() });
 export type InteractCmd = z.infer<typeof InteractCmd>;
 
 export const AbilityCmd = z.object({
@@ -47,6 +48,11 @@ export const AbilityCmd = z.object({
 });
 export type AbilityCmd = z.infer<typeof AbilityCmd>;
 
+/** Somebody found a body and calls the whole town. */
+export const ReportCmd = z.object({ nonce, bodyId: id });
+export type ReportCmd = z.infer<typeof ReportCmd>;
+export const SabotageCmd = z.object({ nonce, kind: z.enum(SABOTAGE_IDS) });
+export type SabotageCmd = z.infer<typeof SabotageCmd>;
 export const AccuseCmd = z.object({ nonce, targetId: id });
 export type AccuseCmd = z.infer<typeof AccuseCmd>;
 /** targetId null = abstain. */
@@ -81,7 +87,7 @@ export const MatchSettingsSchema = z.object({
   mode: z.enum(GAME_MODES),
   maxPlayers: z.number().int().min(2).max(12),
   durations: z.object({
-    preparation: seconds(5, 60), day: seconds(20, 600), night: seconds(20, 400), dawn: seconds(5, 60),
+    preparation: seconds(5, 60), day: seconds(20, 600), night: seconds(20, 400),
     discussion: seconds(10, 400), defense: seconds(5, 60), voting: seconds(10, 120), resolution: seconds(5, 40),
   }),
   voting: z.object({
@@ -91,8 +97,11 @@ export const MatchSettingsSchema = z.object({
   }),
   rules: z.object({
     revealRoleOnDeath: z.boolean(), ghosts: z.boolean(), gangKnowsAllies: z.boolean(),
-    reconnectSeconds: seconds(15, 600), maxRounds: z.number().int().min(3).max(15),
+    reconnectSeconds: seconds(15, 600), maxRounds: z.number().int().min(3).max(15), killCooldown: seconds(10, 120),
   }),
+  missions: z.object({ perPlayer: z.number().int().min(1).max(12), reveal: z.boolean() }),
+  sabotage: z.object({ enabled: z.array(z.enum(SABOTAGE_IDS)).max(SABOTAGE_IDS.length), cooldown: seconds(15, 180), seconds: seconds(40, 180) }),
+  meetings: z.object({ bells: z.number().int().min(0).max(5), cooldown: seconds(5, 120) }),
   map: z.enum(MAP_SIZES),
   composition: z.object({
     town: z.number().int().min(1).max(11), gang: z.number().int().min(1).max(5), neutral: z.number().int().min(0).max(5),
@@ -140,9 +149,12 @@ export const CLIENT_EVENTS = {
   /** Ask for full state after a page load. The server answers with room:state and, if a match is on, game:start. */
   'player:reconnect': EmptyCmd,
   'ability:use': AbilityCmd,
+  'body:report': ReportCmd,
+  /** Gang only. */
+  'sabotage:start': SabotageCmd,
   'evidence:share': ShareEvidenceCmd,
   'trial:accuse': AccuseCmd,
-  /** The accused ends their defence early. */
+  /** The accused ends their defence early; during the discussion, asks to go straight to the vote. */
   'trial:rest': EmptyCmd,
   'vote:cast': VoteCmd,
   'chat:send': ChatCmd,

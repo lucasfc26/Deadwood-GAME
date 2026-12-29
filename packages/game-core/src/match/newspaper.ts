@@ -1,78 +1,86 @@
-import type { DawnReport } from '@deadwood/protocol';
-import { allIds, living, msg, send } from './core.js';
+import type { NewsReport } from '@deadwood/protocol';
+import { allIds, clockAt, living, msg, send } from './core.js';
+import { deathWindow } from './bodies.js';
 import { lookOf } from './describe.js';
-import type { Body, GameMsg, Match } from './state.js';
-import { placeOf } from './errands.js';
+import { listMsg } from './effects/info.js';
+import type { Body, Fact, GameMsg, Match } from './state.js';
 
 /**
- * The morning paper. It only knows what a town could know: who is missing, what was heard, what was broken. It never
- * names an author, a role that the rules keep hidden, a poisoning that can still be cured, a foiled attack or anything learned by an ability.
+ * The extra edition, out on the steps of the court at every meeting. It only knows what a town could know, and always at
+ * what time: who is missing, what was heard, what was broken. It never names an author, a role that the rules keep hidden,
+ * a poisoning that can still be cured, a foiled attack or anything learned by an ability. The one exception is the reward
+ * for a town that has done all its work: the names of the outlaws.
  */
-type Article = DawnReport['articles'][number];
+type Article = NewsReport['articles'][number];
+/** Half the span in which a reader is told that somebody died, in town minutes. */
+const GUESS_MIN = 40;
 
 const deathArticle = (m: Match, b: Body): Article => {
   const name = m.byId.get(b.playerId)?.name ?? '';
   if (!b.found) return { text: msg('news.missing', { name }), tone: 'mystery', illustration: 'missing' };
-  return { text: msg(`news.death_${b.cause as 'knife'}`, { name, place: b.placeName }), tone: 'bad', illustration: b.cause };
+  return { text: msg(`news.death_${b.cause}`, { name, place: b.placeName, ...deathWindow(b, GUESS_MIN) }), tone: 'bad', illustration: b.cause };
 };
+const facts = (list: readonly Fact[]): { place: string; clock: string; count: number } => ({ place: list[0]?.placeName ?? '', clock: list[0]?.clock ?? '', count: list.length });
 
-export function publishNews(m: Match): DawnReport {
+export function publishNews(m: Match, cause: NewsReport['cause']): NewsReport {
   const r = m.rng.news;
-  const night = m.night;
-  const articles: Article[] = night.deaths.map((b) => deathArticle(m, b));
+  const news = m.news;
+  const outlaws = cause === 'exposed' ? living(m).filter((p) => p.faction === 'GANG') : [];
+  const articles: Article[] = [];
+  if (outlaws.length > 0) articles.push({ text: msg('news.exposed', { list: listMsg(outlaws.slice(0, 4).map((p) => msg('list.name', { name: p.name }))) }), tone: 'event', illustration: 'silhouette' });
+  articles.push(...news.deaths.map((b) => deathArticle(m, b)));
 
-  if (night.shots.length > 0) {
-    const place = r.pick(night.shots).placeName;
-    articles.push({ text: msg(r.chance(0.6) ? 'news.shots_place' : 'news.shots', { place, count: night.shots.length }), tone: 'bad', illustration: 'gun' });
+  if (news.shots.length > 0) articles.push({ text: msg('news.shots', facts(r.shuffle(news.shots))), tone: 'bad', illustration: 'gun' });
+  for (const c of news.crises) {
+    articles.push({ text: msg(`news.crisis_${c.kind}`, { place: c.placeName, clock: c.clock }), tone: 'event', illustration: c.kind });
+    if (c.helpers.length > 0) articles.push({ text: msg('news.helpers', { list: listMsg(c.helpers.slice(0, 4).map((name) => msg('list.name', { name }))) }), tone: 'info', illustration: 'medal' });
   }
-  if (night.burgled.length > 0) articles.push({ text: msg('news.burgled', { place: r.pick(night.burgled).placeName }), tone: 'bad', illustration: 'safe' });
-  if (night.struggles.length > 0 && r.chance(0.55)) articles.push({ text: msg('news.struggle', { place: r.pick(night.struggles).placeName }), tone: 'mystery', illustration: 'fight' });
-  if (night.bells > 0) articles.push({ text: msg('news.bell'), tone: 'mystery', illustration: 'bell' });
-  if (night.windows.length > 0 && r.chance(0.6)) articles.push({ text: msg('news.window', { place: r.pick(night.windows).placeName }), tone: 'mystery', illustration: 'window' });
-  const last = m.eventHistory.filter((h) => h.round === m.round).at(-1);
-  if (last) articles.push({ text: msg(`news.event_${last.id as 'sandstorm'}`), tone: 'event', illustration: last.id });
+  if (news.burgled.length > 0) articles.push({ text: msg('news.burgled', facts(r.shuffle(news.burgled))), tone: 'bad', illustration: 'safe' });
+  if (news.struggles.length > 0 && r.chance(0.7)) articles.push({ text: msg('news.struggle', facts(r.shuffle(news.struggles))), tone: 'mystery', illustration: 'fight' });
+  if (news.windows.length > 0 && r.chance(0.6)) articles.push({ text: msg('news.window', facts(r.shuffle(news.windows))), tone: 'mystery', illustration: 'window' });
 
   // Somebody always saw a hat somewhere. True two times out of three, and never tied to a crime.
-  const visits = m.placeLog.filter((e) => e.round === m.round && e.phase === 'NIGHT' && e.dir === 'in');
-  if (visits.length > 0 && r.chance(0.7)) {
+  const visits = m.placeLog.filter((e) => e.t >= news.since && e.dir === 'in');
+  if (visits.length > 0 && r.chance(0.8)) {
     const v = r.pick(visits);
     const who = r.chance(0.66) ? m.byId.get(v.playerId) : r.pick(m.players);
-    const item = m.map.interactables.find((i) => i.buildingId === v.buildingId);
-    const place = m.map.buildings.find((b) => b.id === v.buildingId)?.name ?? (item ? placeOf(m, item) : '');
+    const place = m.map.buildings.find((b) => b.id === v.buildingId)?.name ?? '';
     if (who) articles.push({ text: msg('news.sighting', { look: lookOf(who, r), place, clock: v.clock }), tone: 'mystery', illustration: 'silhouette' });
   }
-
-  const dead = night.deaths;
-  const headline: GameMsg =
-    dead.length > 1 ? msg('headline.massacre', { count: dead.length })
-    : dead.length === 1 ? headlineForOne(m, dead[0] as Body)
-    : night.shots.length > 0 ? msg('headline.shots')
-    : night.burgled.length > 0 ? msg('headline.burglary')
-    : msg(`headline.quiet_${r.int(1, 5) as 1}`, { town: m.map.lore.townName, mayor: m.map.lore.mayor });
-
-  if (articles.length < 5) articles.push({ text: msg(`news.weather_${m.forecast.weather}`), tone: 'info', illustration: 'weather' });
   const fillers = r.shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] as const);
   const people = living(m);
-  while (articles.length < 4) {
+  while (articles.length < 3) {
     articles.push({
       text: msg(`news.filler_${fillers.pop() ?? 1}`, { town: m.map.lore.townName, mayor: m.map.lore.mayor, name: people.length > 0 ? r.pick(people).name : m.map.lore.mayor }),
       tone: 'info', illustration: 'ad',
     });
   }
 
-  const report: DawnReport = {
-    round: m.round, paperName: m.map.lore.newspaper, headline, articles: articles.slice(0, 6),
-    deaths: dead.map((b) => {
+  const report: NewsReport = {
+    round: m.round, clock: clockAt(m), cause, paperName: m.map.lore.newspaper, headline: headline(m, cause), articles: articles.slice(0, 7),
+    deaths: news.deaths.map((b) => {
       const p = m.byId.get(b.playerId);
-      return { playerId: b.playerId, role: p?.publicRole ? p.role.id : null, placeName: b.found ? b.placeName : '' };
+      const known = b.found ? { placeName: b.placeName, ...deathWindow(b, GUESS_MIN) } : { placeName: '', from: '', to: '' };
+      return { playerId: b.playerId, role: p?.publicRole ? p.role.id : null, ...known };
     }),
+    outlaws: outlaws.map((p) => p.id),
   };
-  send(m, allIds(m), 'game:dawn', report);
+  send(m, allIds(m), 'game:news', report);
   return report;
 }
 
-function headlineForOne(m: Match, b: Body): GameMsg {
-  const name = m.byId.get(b.playerId)?.name ?? '';
-  if (!b.found) return msg('headline.missing', { name });
-  return msg(`headline.death_${m.rng.news.int(1, 4) as 1}`, { name, place: b.placeName, town: m.map.lore.townName });
+function headline(m: Match, cause: NewsReport['cause']): GameMsg {
+  const { deaths, shots, crises, burgled } = m.news;
+  const town = m.map.lore.townName;
+  if (cause === 'exposed') return msg('headline.exposed');
+  if (deaths.length > 1) return msg('headline.massacre', { count: deaths.length });
+  const [b] = deaths;
+  if (b) {
+    const name = m.byId.get(b.playerId)?.name ?? '';
+    return b.found ? msg(`headline.death_${m.rng.news.int(1, 4) as 1}`, { name, place: b.placeName, town }) : msg('headline.missing', { name });
+  }
+  if (shots.length > 0) return msg('headline.shots');
+  if (crises.length > 0) return msg('headline.crisis', { town });
+  if (burgled.length > 0) return msg('headline.burglary');
+  return msg(`headline.quiet_${m.rng.news.int(1, 5) as 1}`, { town, mayor: m.map.lore.mayor });
 }

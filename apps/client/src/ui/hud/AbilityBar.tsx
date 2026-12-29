@@ -22,7 +22,6 @@ export function blockedReason(slot: AbilitySlot, now: number): string | null {
   const { state } = slot;
   if (state.blocked) return tError(state.blocked);
   if (state.usesLeftMatch === 0) return t('ability.why.match');
-  if (state.usesLeftPhase === 0) return t('ability.why.phase');
   if (state.readyAt > now) return t('ability.why.cooldown', { time: formatClock(state.readyAt - now) });
   return null;
 }
@@ -68,7 +67,7 @@ export function AbilityBar() {
         const { def, state } = slot;
         const why = blockedReason(slot, now);
         const cooling = state.readyAt > now && def.cooldownMs > 0;
-        const left = state.usesLeftPhase ?? state.usesLeftMatch;
+        const left = state.usesLeftMatch;
         return (
           <button
             key={def.id} type="button" className={`ability ${why ? 'is-blocked' : ''} ${targeting?.abilityId === def.id ? 'is-aiming' : ''}`} aria-disabled={why !== null} aria-describedby={`ab-${def.id}`} aria-keyshortcuts={String(i + 1)}
@@ -81,7 +80,7 @@ export function AbilityBar() {
             <span className="ability-name">{t(def.nameKey)}</span>
             <span className="ability-card" role="tooltip" id={`ab-${def.id}`}>
               <b>{t(def.nameKey)}</b><span>{t(def.descKey)}</span>
-              <small>{def.phases.map((p) => t(`phase.${p}`)).join(' · ')}{state.usesLeftMatch !== null ? ` · ${t('ability.leftMatch', { n: state.usesLeftMatch })}` : ''}</small>
+              <small>{[...(def.cooldownMs > 0 ? [t('ability.cooldown', { time: formatClock(def.cooldownMs) })] : []), ...(left !== null ? [t('ability.leftMatch', { n: left })] : [])].join(' · ')}</small>
               {why ? <em><Icon name="lock" />{why}</em> : <em className="ready">{t(`ability.how.${def.target}`)}</em>}
             </span>
           </button>

@@ -22,7 +22,7 @@ export class LocalMatch {
   private readonly world: World;
   private readonly agents: Agent[];
   private readonly log: ServerEvents['game:notification'][] = [];
-  private lastDawn: ServerEvents['game:dawn'] | null = null;
+  private lastNews: ServerEvents['game:news'] | null = null;
   private timer = 0;
 
   constructor(readonly opts: LocalMatchOptions) {
@@ -60,7 +60,7 @@ export class LocalMatch {
       for (const a of this.agents) if (o.to.includes(a.id)) a.receive(o);
       if (!o.to.includes(this.opts.you)) continue;
       if (o.event === 'game:notification') this.log.push(o.payload);
-      if (o.event === 'game:dawn') this.lastDawn = o.payload;
+      if (o.event === 'game:news') this.lastNews = o.payload;
       emit?.(o.event, o.payload as never);
     }
     let mine: Snapshot | null = null;
@@ -82,7 +82,7 @@ export class LocalMatch {
     const start = this.engine.startPayload(this.opts.you);
     emit('game:start', start);
     this.log.slice(-3).forEach((n) => emit('game:notification', n));
-    if (this.lastDawn && start.phase.phase === 'DAWN') emit('game:dawn', this.lastDawn);
+    if (this.lastNews && start.trial) emit('game:news', this.lastNews);
     const result = this.engine.result();
     if (result) { emit('game:result', result); return; }
     const first = this.engine.snapshot(this.opts.you);

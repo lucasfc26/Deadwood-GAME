@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Outbound } from '../contracts.js';
 import { heldBy, makeEvidence, giveEvidence } from './evidence.js';
 import type { Player } from './state.js';
-import { matchWith, midnight, place, say, scatter, touch, use, type TestMatch } from './testing/fixture.js';
+import { finishJob, matchWith, meet, midnight, place, say, scatter, touch, use, type TestMatch } from './testing/fixture.js';
 import { kill } from './bodies.js';
 import { scheduleEvent } from './events.js';
 import { TOWN_EVENTS_BY_ID } from '@deadwood/game-data';
@@ -14,18 +14,18 @@ const refused = (key: string) => ({ ok: false, error: expect.objectContaining({ 
 const chats = (out: Outbound[]) => out.flatMap((o) => (o.event === 'chat:message' ? [{ to: o.to, ...o.payload }] : []));
 
 describe('phases', () => {
-  it('cycles through the whole day in order and keeps people where they are at nightfall', () => {
+  it('day and night follow each other without a pause and keep people where they are', () => {
     const t = six();
     const seen: string[] = [];
     t.p.forEach((p) => (p.abilities = []));
     t.until('DAY');
     place(t.p[0]!, 40, 14);
-    for (let i = 0; i < 400 && t.m.round < 2; i++) {
+    for (let i = 0; i < 600 && t.m.round < 3; i++) {
       if (seen.at(-1) !== t.m.phase) seen.push(t.m.phase);
       if (t.m.phase === 'NIGHT') expect(t.p[0]!.pos).toMatchObject({ x: 40, y: 14 });
       t.run(250);
     }
-    expect(seen).toEqual(['DAY', 'NIGHT', 'DAWN', 'DISCUSSION', 'RESOLUTION']);
+    expect(seen).toEqual(['DAY', 'NIGHT', 'DAY', 'NIGHT']);
   });
 
   it('keeps announced deadlines true after a stall and never runs more than five steps per call', () => {
@@ -201,8 +201,7 @@ describe('reconnection', () => {
     // A fresh client starts counting its inputs again.
     t.engine.input(sheriff.id, { seq: 0, dx: 1, dy: 0 });
     expect(sheriff.input.dx).toBe(1);
-    t.until('DAWN');
-    t.until('DISCUSSION');
+    meet(t, false);
     expect(t.engine.startPayload(sheriff.id).trial).toMatchObject({ stage: 'gathering', accusationsLeft: 1 });
   });
 });
@@ -210,18 +209,24 @@ describe('reconnection', () => {
 describe('town life', () => {
   it('errands: each step is logged and the last one pays and yields a receipt', () => {
     const t = six();
+    t.m.settings.missions.reveal = false;
     t.until('DAY');
     for (const p of t.p) {
-      expect(p.errand).not.toBeNull();
-      const steps = p.errand!.steps.length;
-      for (const step of p.errand!.steps) {
+      expect(p.errands).toHaveLength(8);
+      const errand = p.errands.find((e) => e.def.receipt)!;
+      for (const step of errand.steps) {
+        // Whatever else waits at the same spot comes first in line.
+        p.errands = [errand];
         place(p, step.item.x, step.item.y + 0.3);
         expect(touch(t, p, step.item.id)).toMatchObject({ ok: true });
-        t.run(step.item.durationMs + 100);
+        const early = t.engine.command(p.id, { type: 'interact', data: { nonce: `early-${p.id}-${step.item.id}`, targetId: step.item.id, option: 'done' } });
+        expect(early).toEqual(refused('error.too_fast'));
+        expect(finishJob(t, p, step.item.id), `${errand.def.id} ${step.item.id}`).toEqual({ ok: true });
       }
-      expect(p.errand).toMatchObject({ done: true, progress: steps });
-      expect(p.dollars).toBeGreaterThanOrEqual(5 + p.errand!.dollars - 8);
-      expect(heldBy(t.m, p).some((e) => e.template === 'receipt' && e.subject === p.id)).toBe(true);
+      expect(errand).toMatchObject({ done: true, progress: errand.steps.length });
+      expect(p.dollars).toBeGreaterThanOrEqual(5 + errand.dollars);
+      const receipt = heldBy(t.m, p).find((e) => e.template === 'receipt' && e.subject === p.id)!;
+      expect(receipt.params['clock']).toMatch(/^\d\d:\d\d$/);
     }
   });
 
@@ -229,10 +234,12 @@ describe('town life', () => {
     const t = matchWith([...SIX], { settings: (s) => void (s.durations.day = 600) });
     t.until('DAY');
     const p = t.p[0]!;
-    p.errand = null;
+    p.errands = [];
     p.dollars = 50;
     const silent: string[] = [];
     for (const i of t.m.map.interactables) {
+      // It stops everything else: see live.test.ts.
+      if (i.kind === 'ring_bell') continue;
       const spot = t.m.world.nearestFree(i.kind === 'window' || i.kind === 'door' ? { x: i.x, y: i.y + 0.5, level: i.level } : i);
       place(p, spot.x, spot.y, spot.level);
       p.interacting = null;
@@ -303,6 +310,8 @@ describe('town events', () => {
   it('sandstorm shortens sight and wipes tracks, then clears', () => {
     const t = stage('sandstorm', 'NIGHT');
     const p = t.p[0]!;
+    // Past dusk.
+    t.run(8000);
     expect(t.engine.snapshot(p.id)!.sight).toBeLessThan(4);
     expect(t.engine.phase().weather).toBe('dusty');
     over(t);
@@ -334,7 +343,7 @@ describe('town events', () => {
   it('train: the first ones at the station find freight, once each', () => {
     const t = stage('train_arrival', 'DAY');
     const p = t.p[0]!;
-    p.errand = null;
+    p.errands = [];
     const worth = () => p.dollars + [...p.items.values()].reduce((a, b) => a + b, 0);
     place(p, 38.6, 32.9);
     const before = worth();
@@ -346,11 +355,12 @@ describe('town events', () => {
   it('wanted: a race with one winner', () => {
     const t = stage('wanted', 'DAY');
     const p = t.p[0]!;
+    p.errands = [];
     expect(t.p.every((q) => q.extraErrand)).toBe(true);
     for (const step of [...p.extraErrand!.steps]) {
       place(p, step.item.x, step.item.y + 0.3);
       touch(t, p, step.item.id);
-      t.run(step.item.durationMs + 100);
+      finishJob(t, p, step.item.id);
     }
     expect(heldBy(t.m, p).some((e) => e.template === 'poster')).toBe(true);
     expect(t.p.every((q) => q.extraErrand === null)).toBe(true);
@@ -367,8 +377,8 @@ it('the newspaper lists the dead, not the killers, and calls the unfound missing
   use(t, bandit, 'murder', { playerId: sheriff.id });
   t.run(1500);
   t.engine.drain();
-  t.until('DAWN');
-  const news = t.engine.drain().find((o) => o.event === 'game:dawn')!;
+  meet(t);
+  const news = t.engine.drain().find((o) => o.event === 'game:news')!;
   expect(news.to).toHaveLength(6);
   expect(news.payload).toMatchObject({ headline: { key: 'headline.missing' }, deaths: [{ playerId: sheriff.id, role: 'sheriff', placeName: '' }] });
   expect((news.payload as { articles: { text: { key: string } }[] }).articles[0]!.text.key).toBe('news.missing');

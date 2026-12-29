@@ -1,6 +1,6 @@
 import { withinReach, type World } from '@deadwood/game-core';
 import type { ActorView, GameStart, InteractCmd, MoveInput, PhaseInfo, PublicPlayer, SelfState, Snapshot, TrialState, WorldCue } from '@deadwood/protocol';
-import { facingFromVector, Rng, SIM, type AnimId, type Facing, type Phase, type TownEventId, type Weather, type WorldPos } from '@deadwood/shared';
+import { facingFromVector, Rng, SIM, type AnimId, type CrisisKind, type InteractKind, type Facing, type Phase, type TownEventId, type Weather, type WorldPos } from '@deadwood/shared';
 import { DEFAULT_MATCH, randomLook } from './samples';
 import { Link, type LinkConditions } from '../sim/net-sim';
 
@@ -65,7 +65,30 @@ export class FakeServer {
   }
   private makePhase(phase: Phase, ms: number, at: number, weather: Weather = 'clear', events: TownEventId[] = [], dark: string[] = []): PhaseInfo {
     const now = this.now();
-    return { phase, round: 1, startedAt: now - ms * at, endsAt: now + ms * (1 - at), serverNow: now, weather, events: events.map((id) => ({ id, endsAt: now + ms })), darkBuildings: dark };
+    return { phase, round: 1, startedAt: now - ms * at, endsAt: now + ms * (1 - at), serverNow: now, weather, events: events.map((id) => ({ id, endsAt: now + ms })), darkBuildings: dark,
+      clock: phase === 'NIGHT' ? { from: 1140, to: 1800 } : { from: 360, to: 1140 }, missions: { done: 11, total: 32 }, bellReadyAt: 0, crisis: null,
+    };
+  }
+  private snares: NonNullable<Snapshot['traps']> = [];
+  snare(): void {
+    this.snares = [0, 1].map((k) => ({ id: `t${k}`, ...this.world.nearestFree({ x: this.pos.x + 1.6 + k * 1.4, y: this.pos.y - k, level: 0 }), yours: true, sprung: k === 1 }));
+  }
+  trouble(kind: CrisisKind, buildingId: string): void {
+    const { map } = this.world;
+    const now = this.now();
+    const site = (item: InteractKind, at: { x: number; y: number }, need: number, done = 0) => ({
+      item: { id: `s-${item}-${at.x}`, kind: item, x: at.x, y: at.y, level: 0 as const, radius: 2, buildingId: null, refId: null, durationMs: 600 }, placeName: 'Saloon', done, need, held: 0,
+    });
+    const near = { x: this.pos.x + 3, y: this.pos.y };
+    const lamps = map.lights.filter((l) => l.buildingId === null && l.level === 0).sort((a, b) => Math.hypot(a.x - this.pos.x, a.y - this.pos.y) - Math.hypot(b.x - this.pos.x, b.y - this.pos.y));
+    this.phase = {
+      ...this.phase, serverNow: now, crisis: {
+        id: 'x1', kind, startedAt: now - 20_000, endsAt: now + 40_000, strikesAt: now, buildings: buildingId ? [buildingId] : [],
+        sites: kind === 'fire' ? [site('douse', near, 5, 1)] : kind === 'leak' ? [site('valve', near, 1), site('wire', { x: near.x + 2, y: near.y + 6 }, 1)]
+          : lamps.slice(0, 3).map((l, i) => site('relight', l, 1, i === 0 ? 1 : 0)),
+      },
+    };
+    this.emit.phase(this.phase);
   }
   setPhase(phase: Phase, at: number, weather: Weather, events: TownEventId[], dark: string[]): void {
     this.phase = this.makePhase(phase, 240_000, at, weather, events, dark);
@@ -110,12 +133,12 @@ export class FakeServer {
   }
   self(): SelfState {
     return {
-      role: 'bandit', faction: 'GANG', alive: !this.ghost, allies: [{ id: 'p2', role: 'spy' }], objectives: [], abilities: [], statuses: [], inventory: [],
+      role: 'bandit', faction: 'GANG', alive: !this.ghost, allies: [{ id: 'p2', role: 'spy' }], objectives: [], abilities: [], statuses: [], inventory: [], task: null, bells: 1,
     };
   }
   trial(speaker: string | null): TrialState {
     return {
-      stage: 'defense', stageEndsAt: this.now() + 30_000, accusations: [], candidates: speaker ? [speaker] : [], speaker, votes: {}, votesCast: 0, votesNeeded: 5, accusationsLeft: 1, verdict: null,
+      stage: 'defense', stageEndsAt: this.now() + 30_000, accusations: [], candidates: speaker ? [speaker] : [], speaker, votes: {}, votesCast: 0, votesNeeded: 5, accusationsLeft: 1, verdict: null, ready: [], call: { kind: 'body', by: 'p1' },
     };
   }
   start(): GameStart {
@@ -193,7 +216,7 @@ export class FakeServer {
       tick: this.tick, t, ack: i.seq,
       you: { x: r2(this.pos.x), y: r2(this.pos.y), level: this.pos.level, facing: this.facing, anim: this.anim, frozen: this.frozen, busyUntil: this.busyUntil },
       actors, bodies: this.showBodies ? [{ id: 'b1', playerId: 'p5', ...body, level: 0 }, { id: 'b2', playerId: null, x: body.x + 2, y: body.y - 1, level: 0 }] : [],
-      openDoors: [...this.open], sight,
+      openDoors: [...this.open], sight, traps: this.snares,
     };
     if (this.tick % 10 === 0) {
       this.prints = this.prints.filter((p) => t - p.born < 14_000);

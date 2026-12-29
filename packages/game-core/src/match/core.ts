@@ -1,6 +1,6 @@
 import type { NotificationTone, ServerEvent, ServerEvents, WorldCue } from '@deadwood/protocol';
 import { REWARD_RULES, type ContentKey, type RewardId } from '@deadwood/game-data';
-import type { Phase, PlayerId, WorldPos } from '@deadwood/shared';
+import type { PlayerId, WorldPos } from '@deadwood/shared';
 import type { Outbound } from '../contracts.js';
 import type { GameMsg, Match, MsgParams, Player } from './state.js';
 
@@ -11,6 +11,8 @@ export const msg = (key: ContentKey, params?: MsgParams): GameMsg => (params ? {
 export const dist = (a: { x: number; y: number }, b: { x: number; y: number }): number => Math.hypot(a.x - b.x, a.y - b.y);
 
 export const living = (m: Match): Player[] => m.players.filter((p) => p.alive);
+/** The town is loose: people walk, work and stab. */
+export const isRoaming = (m: Match): boolean => m.phase === 'DAY' || m.phase === 'NIGHT';
 export const allIds = (m: Match): PlayerId[] => m.players.map((p) => p.id);
 
 /** Ids carry no order or count: a sequential id would tell how much is happening elsewhere. */
@@ -30,18 +32,26 @@ export function notify(m: Match, to: Player | Player[], tone: NotificationTone, 
   });
 }
 
-/** Minutes since midnight at the start and end of each phase; the night runs past 24h. */
-const CLOCK: Record<Phase, [number, number]> = {
-  LOBBY: [480, 480], PREPARATION: [480, 540], DAY: [540, 1140], NIGHT: [1140, 1740], DAWN: [300, 420],
-  DISCUSSION: [420, 480], VOTING: [480, 510], RESOLUTION: [510, 540], FINISHED: [540, 540],
-};
-/** In-game clock of a moment of the current phase, rounded to five minutes. */
-export function clockAt(m: Match, at: number = m.now): string {
-  const [from, to] = CLOCK[m.phase];
-  const span = Math.max(1, m.phaseEndsAt - m.phaseStartedAt);
-  const f = Math.min(1, Math.max(0, (at - m.phaseStartedAt) / span));
-  return formatClock(from + (to - from) * f);
+/** Minutes since midnight from sunrise to sunset and on to the next sunrise, past 24 h. */
+const DAYLIGHT = { DAY: [360, 1080], NIGHT: [1080, 1800] } as const;
+/** The town's clock at the start and at the end of the current phase. It stands still during a meeting. */
+export function clockSpan(m: Match): { from: number; to: number } {
+  if (m.phase === 'DAY' || m.phase === 'NIGHT') {
+    const [from, to] = DAYLIGHT[m.phase];
+    return { from, to };
+  }
+  const at = minutesAt(m, m.now);
+  return { from: at, to: at };
 }
+function minutesAt(m: Match, at: number): number {
+  const p = m.paused ?? (m.phase === 'DAY' || m.phase === 'NIGHT' ? { at, phase: m.phase, startedAt: m.phaseStartedAt, endsAt: m.phaseEndsAt } : null);
+  if (!p) return DAYLIGHT.DAY[0];
+  const [from, to] = DAYLIGHT[p.phase];
+  const f = Math.min(1, Math.max(0, (Math.min(at, p.at) - p.startedAt) / Math.max(1, p.endsAt - p.startedAt)));
+  return from + (to - from) * f;
+}
+/** In-game clock of a moment of the current phase, rounded to five minutes. */
+export const clockAt = (m: Match, at: number = m.now): string => formatClock(minutesAt(m, at));
 export function formatClock(minutes: number): string {
   const r = ((Math.round(minutes / 5) * 5) % 1440 + 1440) % 1440;
   return `${String(Math.floor(r / 60)).padStart(2, '0')}:${String(r % 60).padStart(2, '0')}`;

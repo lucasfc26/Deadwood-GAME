@@ -63,7 +63,14 @@ evento conhecido → limite de frequência → esquema Zod → `nonce` → handl
 ### Do servidor
 
 - `you.rest` e `ActorView.rest` dizem em que assento ou esconderijo alguém está. `ObjectiveState.at` diz onde fica o próximo
-  passo do recado, só para o dono.
+  passo da missão, só para o dono.
+- **Missões:** `player:interact { targetId }` abre o trabalho (`SelfState.task { itemId, kind, title, readyAt }`) e `{ targetId, option: 'done' }` o
+  entrega. O servidor recusa antes de `readyAt` (2,5 s) e exige que a pessoa não tenha saído do lugar; o minijogo em si é só do cliente.
+- **Reuniões:** `body:report { bodyId }`. `trial:rest` durante a discussão quer dizer "pronto para votar" (`TrialState.ready`).
+- **Sabotagem:** `sabotage:start { kind }`, só para o Bando. `SelfState.sabotage` traz a espera e o impedimento de cada uma. A crise é pública
+  em `PhaseInfo.crisis`: prazo, prédios e pontos de conserto. Quem a começou não é informado.
+- `PhaseInfo.clock` dá a hora da cidade no começo e no fim da etapa; `missions`, a barra da Cidade. `game:news` traz o jornal de cada reunião.
+- `Snapshot.traps` lista só as armadilhas que aquele jogador pode ver. `you.carrying` diz o que ele tem nas mãos.
 - `player:state`: 20 Hz, por jogador, volátil (se o cliente não acompanha, o quadro é descartado, não enfileirado).
 - Os demais são confiáveis e ordenados. Acima de 2 KB são comprimidos.
 - `game:start` e `game:result` são os únicos grandes.

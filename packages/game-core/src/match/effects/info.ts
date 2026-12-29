@@ -1,8 +1,9 @@
-import { FACINGS, type FactionId } from '@deadwood/shared';
-import { audit, buildingName, clockAt, credit, dist, living, msg, notify, record, shiftClock } from '../core.js';
+import { FACINGS, facingFromVector, type FactionId } from '@deadwood/shared';
+import { audit, buildingName, clockAt, credit, dist, living, msg, notify, record } from '../core.js';
+import { deathWindow } from '../bodies.js';
 import { lookOf } from '../describe.js';
 import { giveEvidence, makeEvidence, templateOf } from '../evidence.js';
-import type { GameMsg, Match, Player } from '../state.js';
+import type { Body, GameMsg, Match, Player } from '../state.js';
 import { visitsTo } from '../traces.js';
 import { distanceToPlace } from '../abilities.js';
 import { num, type EffectHandler } from './types.js';
@@ -17,11 +18,13 @@ export function listMsg(items: GameMsg[]): GameMsg {
   return msg('list.4', { a, b, c, d });
 }
 
+/** Readings and gossip reach this far back, in ms. */
+const RECENT_MS = 100000;
 const BASE_SUSPICION: Record<FactionId, string> = { GANG: 'outlaw', TOWN: 'town', NEUTRAL: 'neutral' };
 
 export const INFO_EFFECTS: Record<string, EffectHandler> = {
   /**
-   * Reads *behaviour*, not cards: a base that depends on nerves, plus what the person did tonight, plus any frame-up,
+   * Reads *behaviour*, not cards: a base that depends on nerves, plus what the person did lately, plus any frame-up,
    * plus noise. An outlaw who stayed quiet may pass; an honest burglar of windows may not.
    */
   read_behaviour: {
@@ -31,10 +34,10 @@ export const INFO_EFFECTS: Record<string, EffectHandler> = {
       if (!target) return;
       const shady = target.role.tags.includes('shady');
       const base = num(ctx, shady ? 'shady' : BASE_SUSPICION[target.faction], 0.2);
-      const acts = m.deeds.filter((d) => d.playerId === target.id && d.round === m.round).reduce((s, d) => s + d.weight, 0);
+      const acts = m.deeds.filter((d) => d.playerId === target.id && d.t >= m.now - m.start - RECENT_MS).reduce((s, d) => s + d.weight, 0);
       const gold = (target.items.get('gold') ?? 0) > 0 ? 0.2 : 0;
       const noise = (m.rng.abilities.next() - m.rng.abilities.next()) * num(ctx, 'noise', 0.3) * 2;
-      const score = base + Math.min(0.4, acts) + gold + target.framed + noise;
+      const score = base + Math.min(0.4, acts) + gold + (target.framed?.suspicion ?? 0) + noise;
       const suspicious = score >= num(ctx, 'suspicious', 0.55);
       const calm = score < num(ctx, 'calm', 0.33);
       const template = suspicious ? 'behaviour_suspicious' : calm ? 'behaviour_calm' : 'behaviour_murky';
@@ -52,6 +55,8 @@ export const INFO_EFFECTS: Record<string, EffectHandler> = {
       const found = body.clues.splice(0, num(ctx, 'clues', 2));
       if (found.length === 0) return notify(m, actor, 'info', msg('notify.scene_empty'), { private: true, icon: 'magnifier' });
       for (const clue of found) giveEvidence(m, actor, clue);
+      const trail = escapeOf(m, body);
+      if (trail) giveEvidence(m, actor, trail);
       credit(actor, 'ability_success');
       const victim = m.byId.get(body.playerId);
       record(m, 1, msg('timeline.investigated', { name: actor.name, victim: victim?.name ?? '' }), [actor.id], body.pos);
@@ -79,7 +84,7 @@ export const INFO_EFFECTS: Record<string, EffectHandler> = {
       if (!body || !victim) return;
       giveEvidence(m, actor, makeEvidence(m, 'autopsy', body.pos, {
         params: {
-          victim: victim.name, cause: msg(`cause.${body.cause}`), from: shiftClock(body.clock, -20), to: shiftClock(body.clock, 20),
+          victim: victim.name, cause: msg(`cause.${body.cause}`), ...deathWindow(body, 12), last: lastStop(m, victim, body),
           a: msg(body.trades[0]), b: msg(body.trades[1]),
         },
       }));
@@ -98,7 +103,7 @@ export const INFO_EFFECTS: Record<string, EffectHandler> = {
       const max = num(ctx, 'entries', 4);
       const total = entries.length;
       if (entries.length > max) entries = r.shuffle(entries).slice(0, max).sort((a, b) => a.t - b.t);
-      const framed = m.players.find((p) => p.framed > 0 && p !== actor);
+      const framed = m.players.find((p) => p.framed && p !== actor);
       const lines = entries.map((e, i) => {
         let who = m.byId.get(e.playerId) as Player;
         // Bad light, pipe smoke: sometimes the hat belonged to someone else. A frame-up plants the first one.
@@ -106,7 +111,7 @@ export const INFO_EFFECTS: Record<string, EffectHandler> = {
         else if (r.chance(num(ctx, 'mistake', 0.1))) who = r.pick(m.players);
         return msg(e.dir === 'in' ? 'stakeout.in' : 'stakeout.out', { clock: e.clock, look: lookOf(who, r) });
       });
-      if (lines.length === 0 && framed) lines.push(msg('stakeout.in', { clock: clockAt(m, m.phaseStartedAt), look: lookOf(framed, r) }));
+      if (lines.length === 0 && framed) lines.push(msg('stakeout.in', { clock: formatClockOf(m, usedAt), look: lookOf(framed, r) }));
       giveEvidence(m, actor, lines.length === 0
         ? makeEvidence(m, 'stakeout_none', actor.pos, { params: { place }, placeName: place })
         : makeEvidence(m, 'stakeout', actor.pos, { params: { place, count: Math.max(total, lines.length), list: listMsg(lines) }, placeName: place }));
@@ -154,8 +159,8 @@ export const INFO_EFFECTS: Record<string, EffectHandler> = {
       if (!id) return;
       const r = m.rng.evidence;
       const place = buildingName(m, id);
-      // Patrons talk about the whole day, not only about what came after the question.
-      const since = Math.min(usedAt, m.dayStartedAt);
+      // Patrons talk about what they have seen lately, not only about what came after the question.
+      const since = usedAt - RECENT_MS;
       const visitors = [...new Set(visitsTo(m, id, since).map((e) => e.playerId))].filter((x) => x !== actor.id);
       const names = r.shuffle(visitors).slice(0, num(ctx, 'names', 3)).map((x) => m.byId.get(x)?.name ?? '');
       const idle = m.players.filter((p) => p !== actor && !p.publiclyDead && !visitors.includes(p.id));
@@ -184,15 +189,41 @@ export const INFO_EFFECTS: Record<string, EffectHandler> = {
   },
 };
 
-/** Morning reports of those who spent the night following somebody. */
-export function reportTails(m: Match): void {
-  for (const t of m.tails) {
-    const spy = m.byId.get(t.spy);
-    const target = m.byId.get(t.target);
-    if (!spy?.alive || !target) continue;
-    const stops = m.placeLog.filter((e) => e.playerId === target.id && e.dir === 'in' && e.t >= t.since);
-    const places = [...new Set(stops.map((e) => e.buildingId))].slice(-4).map((id) => msg('list.name', { name: buildingName(m, id) }));
-    giveEvidence(m, spy, makeEvidence(m, 'tail', spy.pos, { subject: target, params: { list: places.length > 0 ? listMsg(places) : msg('list.outdoors') } }));
-  }
-  m.tails = [];
+const formatClockOf = (m: Match, t: number): string => clockAt(m, m.start + t);
+
+/** The last house the victim was seen in, and when. */
+function lastStop(m: Match, victim: Player, body: Body): GameMsg {
+  const stop = m.placeLog.filter((e) => e.playerId === victim.id && e.dir === 'in' && e.t < body.t).at(-1);
+  return stop ? msg('autopsy.last', { place: buildingName(m, stop.buildingId), clock: stop.clock }) : msg('autopsy.nowhere');
+}
+
+/** Which way the killer left, and the first door they went through, for whoever can read the dust. */
+function escapeOf(m: Match, body: Body): ReturnType<typeof makeEvidence> | null {
+  const killer = m.byId.get(body.playerId)?.diedAt?.by;
+  if (!killer || body.cause === 'poison') return null;
+  const track = m.tracks.get(killer) ?? [];
+  const at = Math.floor(body.t / 1000) * 4;
+  const [x0, y0] = [track[at], track[at + 1]];
+  const later = Math.min(track.length - 4, at + 5 * 4);
+  const [x1, y1] = [track[later], track[later + 1]];
+  if (x0 === undefined || y0 === undefined || x1 === undefined || y1 === undefined || Math.hypot(x1 - x0, y1 - y0) < 15) return null;
+  const door = m.placeLog.find((e) => e.playerId === killer && e.dir === 'in' && e.t > body.t && e.t < body.t + 25000);
+  return makeEvidence(m, 'scene_escape', body.pos, {
+    params: {
+      dir: msg(`dir.${FACINGS[facingFromVector(x1 - x0, y1 - y0)]}`), clock: body.clock,
+      then: door ? msg('escape.door', { place: buildingName(m, door.buildingId), clock: door.clock }) : msg('escape.lost'),
+    },
+    placeName: body.placeName,
+  });
+}
+
+/** What a shadow has to tell once it lets go: every stop, with the hour. */
+export function reportTail(m: Match, spy: Player): void {
+  const t = spy.tailing;
+  spy.tailing = null;
+  const target = t && m.byId.get(t.target);
+  if (!t || !spy.alive || !target) return;
+  const stops = m.placeLog.filter((e) => e.playerId === target.id && e.dir === 'in' && e.t >= t.since).slice(-4);
+  const places = stops.map((e) => msg('list.visit', { clock: e.clock, name: buildingName(m, e.buildingId) }));
+  giveEvidence(m, spy, makeEvidence(m, 'tail', spy.pos, { subject: target, params: { list: places.length > 0 ? listMsg(places) : msg('list.outdoors') } }));
 }

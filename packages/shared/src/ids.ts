@@ -1,7 +1,7 @@
 export type PlayerId = string;
 
 export const PHASES = [
-  'LOBBY', 'PREPARATION', 'DAY', 'NIGHT', 'DAWN', 'DISCUSSION', 'VOTING', 'RESOLUTION', 'FINISHED',
+  'LOBBY', 'PREPARATION', 'DAY', 'NIGHT', 'DISCUSSION', 'VOTING', 'RESOLUTION', 'FINISHED',
 ] as const;
 export type Phase = (typeof PHASES)[number];
 
@@ -32,7 +32,17 @@ export const TOWN_EVENT_IDS = ['sandstorm', 'blackout', 'bank_heist', 'train_arr
 export type TownEventId = (typeof TOWN_EVENT_IDS)[number];
 
 export const WEATHERS = ['clear', 'windy', 'dusty', 'rain'] as const;
-export type Weather = (typeof WEATHERS)[number];
+/** Snow never falls on its own: it comes with the storm of a sabotage. */
+export type Weather = (typeof WEATHERS)[number] | 'snow';
+
+/** What the gang can do to the whole town. A trap is set where one stands; everything else is a crisis with a clock. */
+export const SABOTAGE_IDS = ['fire', 'storm', 'leak', 'lights', 'trap'] as const;
+export type SabotageId = (typeof SABOTAGE_IDS)[number];
+export type CrisisKind = Exclude<SabotageId, 'trap'>;
+
+/** The little job at each stop of a mission. */
+export const TASK_KINDS = ['hammer', 'pump', 'sort', 'morse', 'dial', 'sweep'] as const;
+export type TaskKind = (typeof TASK_KINDS)[number];
 
 export const ANIMS = [
   'idle', 'walk', 'interact', 'open_door', 'sit', 'talk', 'inspect', 'carry', 'hit', 'death', 'vote',

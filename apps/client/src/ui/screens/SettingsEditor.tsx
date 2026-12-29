@@ -1,22 +1,23 @@
 import { compositionFor, defaultSettings } from '@deadwood/game-data';
 import { checkSettings } from '@deadwood/game-core';
-import { isShootout, MAP_SIZES, MAX_TEAMS, townSizeFor, minPlayersOf, SIM, TOWN_EVENT_IDS, type Composition, type FactionId, type GameMode, type MatchSettings, type RoleId } from '@deadwood/shared';
+import { isShootout, MAP_SIZES, MAX_TEAMS, townSizeFor, minPlayersOf, SABOTAGE_IDS, SIM, TOWN_EVENT_IDS, type Composition, type FactionId, type GameMode, type MatchSettings, type RoleId } from '@deadwood/shared';
 import { useEffect, useRef, useState } from 'react';
 import { t, tm } from '../../i18n';
 import { factionClass, FACTION_ICON } from '../colors';
 import { allRoles, eventIcon, roleIcon } from '../content';
 import { Button, Icon, Modal, Segmented, Slider, Stepper, Toggle } from '../kit';
 import { sfx, useServices } from '../services';
+import { TROUBLE_ICON } from '../hud/Crisis';
 import { ModeCards } from './CreateRoom';
 
 type Durations = MatchSettings['durations'];
 /** Same limits as the protocol schema. */
 const LIMITS: Record<keyof Durations, [min: number, max: number, step: number]> = {
-  preparation: [5, 60, 5], day: [20, 600, 10], night: [20, 400, 10], dawn: [5, 60, 5], discussion: [10, 400, 10], defense: [5, 60, 5], voting: [10, 120, 5], resolution: [5, 40, 1],
+  preparation: [5, 60, 5], day: [20, 600, 10], night: [20, 400, 10], discussion: [10, 400, 10], defense: [5, 60, 5], voting: [10, 120, 5], resolution: [5, 40, 1],
 };
 export const formatSeconds = (s: number): string => (s < 60 ? t('unit.s', { n: s }) : s % 60 ? t('unit.ms', { m: Math.floor(s / 60), s: s % 60 }) : t('unit.m', { n: s / 60 }));
 const FACTION_KEYS: { faction: FactionId; key: keyof Composition }[] = [{ faction: 'TOWN', key: 'town' }, { faction: 'GANG', key: 'gang' }, { faction: 'NEUTRAL', key: 'neutral' }];
-type Tab = 'mode' | 'duel' | 'time' | 'trial' | 'rules' | 'roles' | 'events';
+type Tab = 'mode' | 'duel' | 'town' | 'time' | 'trial' | 'rules' | 'roles' | 'events';
 
 /**
  * Edits a local draft and sends it shortly after the last change. The server owns the settings: whatever it
@@ -57,7 +58,7 @@ export function SettingsEditor({ settings, players, editable, onClose }: { setti
   /** A shootout keeps its mode whatever its numbers. */
   const tune = (patch: Partial<MatchSettings['shootout']>) => apply({ ...draft, shootout: { ...draft.shootout, ...patch } });
   const duel = isShootout(draft.mode);
-  const tabs: Tab[] = duel ? ['mode', 'duel'] : ['mode', 'time', 'trial', 'rules', 'roles', 'events'];
+  const tabs: Tab[] = duel ? ['mode', 'duel'] : ['mode', 'town', 'time', 'trial', 'rules', 'roles', 'events'];
   const v = draft.voting;
   const r = draft.rules;
   const least = minPlayersOf(draft.mode);
@@ -107,6 +108,24 @@ export function SettingsEditor({ settings, players, editable, onClose }: { setti
             <Stepper label={t('set.duel.magazine')} value={draft.shootout.magazine} min={1} max={12} disabled={!editable} onChange={(magazine) => tune({ magazine })} />
             <Stepper label={t('set.duel.minutes')} value={draft.shootout.minutes} min={2} max={20} disabled={!editable} onChange={(minutes) => tune({ minutes })} />
             <p className="note">{t('set.duel.fixed')}</p>
+          </div>
+        )}
+        {tab === 'town' && (
+          <div className="grid-2">
+            <Stepper label={t('set.town.perPlayer')} value={draft.missions.perPlayer} min={1} max={12} disabled={!editable} onChange={(perPlayer) => tweak({ missions: { ...draft.missions, perPlayer } })} />
+            <Toggle label={t('set.town.reveal')} hint={t('set.town.reveal.hint')} checked={draft.missions.reveal} disabled={!editable} onChange={(reveal) => tweak({ missions: { ...draft.missions, reveal } })} />
+            <Slider label={t('set.town.kill')} value={r.killCooldown} min={10} max={120} step={5} disabled={!editable} format={formatSeconds} onChange={(killCooldown) => tweak({ rules: { ...r, killCooldown } })} />
+            <Slider label={t('set.town.sabotageCooldown')} value={draft.sabotage.cooldown} min={15} max={180} step={5} disabled={!editable || draft.sabotage.enabled.length === 0} format={formatSeconds} onChange={(cooldown) => tweak({ sabotage: { ...draft.sabotage, cooldown } })} />
+            <Slider label={t('set.town.sabotageSeconds')} value={draft.sabotage.seconds} min={40} max={180} step={5} disabled={!editable || draft.sabotage.enabled.length === 0} format={formatSeconds} onChange={(seconds) => tweak({ sabotage: { ...draft.sabotage, seconds } })} />
+            <div className="field wide"><span className="label">{t('set.town.sabotage')}</span>
+              <div className="chips">{SABOTAGE_IDS.map((id) => {
+                const on = draft.sabotage.enabled.includes(id);
+                return <button key={id} type="button" role="checkbox" aria-checked={on} className={`chip ${on ? 'on' : ''}`} onClick={() => { sfx('ui_click'); tweak({ sabotage: { ...draft.sabotage, enabled: SABOTAGE_IDS.filter((x) => (x === id ? !on : draft.sabotage.enabled.includes(x))) } }); }}><Icon name={TROUBLE_ICON[id]} />{t(`sabotage.${id}`)}</button>;
+              })}</div>
+              <small className="muted">{t('set.town.sabotage.hint')}</small>
+            </div>
+            <Stepper label={t('set.town.bells')} value={draft.meetings.bells} min={0} max={5} disabled={!editable} onChange={(bells) => tweak({ meetings: { ...draft.meetings, bells } })} />
+            <Slider label={t('set.town.bellCooldown')} value={draft.meetings.cooldown} min={5} max={120} step={5} disabled={!editable} format={formatSeconds} onChange={(cooldown) => tweak({ meetings: { ...draft.meetings, cooldown } })} />
           </div>
         )}
         {tab === 'time' && (

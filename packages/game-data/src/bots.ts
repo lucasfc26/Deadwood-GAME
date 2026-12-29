@@ -8,7 +8,8 @@ export const BOT_LINES = {
     'Se precisar de mim, estou por aqui.', 'Que calor, hein?', 'Ando de olho em todo mundo.',
   ],
   /** From the second day on. */
-  morning: ['Alguém viu alguma coisa ontem à noite?', 'Você leu o jornal hoje?', 'Dormi com um olho aberto.', 'Quem andou pela rua de noite?'],
+  morning: ['Alguém viu alguma coisa ontem à noite?', 'Você leu o jornal?', 'Dormi com um olho aberto.', 'Quem andou pela rua de noite?'],
+  crisis: ['Corram, precisam de nós!', 'Alguém me ajuda aqui?', 'Estou indo para lá.', 'Depressa, o tempo está acabando!'],
   night: ['Quem está aí?', 'Fique longe de mim.', 'Noite ruim para andar sozinho.', 'Ouvi passos.', 'Melhor ficar perto da luz.', 'Não gosto desse silêncio.'],
   accuse: ['Acho que foi {name}.', '{name} está muito estranho hoje.', '{name}, onde você estava?'],
   evidence: ['Olhem o que eu achei.', 'Tenho uma prova. Está na mesa.', 'Isto aqui precisa de explicação.'],

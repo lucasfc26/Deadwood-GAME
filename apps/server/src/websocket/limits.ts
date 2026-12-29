@@ -9,6 +9,8 @@ export const EVENT_RATES: Record<ClientEvent, readonly [number, number]> = {
   'player:emote': [0.5, 3],
   'player:reconnect': [0.5, 6],
   'ability:use': [4, 8],
+  'body:report': [1, 4],
+  'sabotage:start': [1, 4],
   'evidence:share': [1, 6],
   'trial:accuse': [2, 6],
   'trial:rest': [1, 3],

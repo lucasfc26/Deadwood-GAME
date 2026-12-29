@@ -1,4 +1,4 @@
-import { INTERACT_KINDS, type Edge, type Rect, type TownMap } from '@deadwood/shared';
+import { TOWN_INTERACT_KINDS, type Edge, type Rect, type TownMap } from '@deadwood/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { compileWorld } from './create-world.js';
 import { generateTown, generateWithReport } from './generate-town.js';
@@ -75,7 +75,7 @@ describe('generateTown', { timeout: 30_000 }, () => {
       }
       expect(map.stairs).toHaveLength(2);
       const verbs = new Set(map.interactables.map((i) => i.kind));
-      for (const kind of INTERACT_KINDS) expect(verbs, seed).toContain(kind);
+      for (const kind of TOWN_INTERACT_KINDS) expect(verbs, seed).toContain(kind);
     }
   });
 

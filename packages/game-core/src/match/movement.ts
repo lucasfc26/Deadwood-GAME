@@ -9,13 +9,13 @@ export function stepMovement(m: Match, p: Player): void {
   p.moving = false;
   const { dx, dy } = p.input;
   const len = Math.hypot(dx, dy);
-  if (len < 0.05 || p.frozen || p.left) return;
-  if (!p.alive) {
-    if (!m.settings.rules.ghosts) return;
-  } else if (p.interacting) {
+  if (len < 0.05 || p.frozen || p.left || p.trappedUntil > m.now) return;
+  if (!p.alive && !m.settings.rules.ghosts) return;
+  if (p.interacting) {
     // A key still held when the interaction starts must not cancel it at once.
     if (m.now - p.interacting.startedAt < 250) return;
     p.interacting = null;
+    p.selfDirty = true;
   }
   const k = len > 1 ? 1 / len : 1;
   const dir = { x: dx * k, y: dy * k };

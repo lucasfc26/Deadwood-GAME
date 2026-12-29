@@ -5,7 +5,7 @@ import { EFFECTS } from './effects/index.js';
 import { heldBy, makeEvidence, giveEvidence } from './evidence.js';
 import { KNOWN_WIN_TYPES, refreshTargets } from './goals.js';
 import type { Player } from './state.js';
-import { matchWith, midnight, place, scatter, touch, use, type TestMatch } from './testing/fixture.js';
+import { matchWith, meet, midnight, place, rested, scatter, touch, use, type TestMatch } from './testing/fixture.js';
 
 const ok = { ok: true };
 const refused = (key: string) => ({ ok: false, error: expect.objectContaining({ key }) });
@@ -21,12 +21,13 @@ function duel(...roles: Parameters<typeof matchWith>[0]): TestMatch {
   scatter(t.m);
   place(t.p[0]!, 10, 14);
   place(t.p[1]!, 11, 14);
+  rested(t);
   t.engine.drain();
   return t;
 }
-/** From a duel to the next morning. */
-const sunrise = (t: TestMatch): Outbound[] => {
-  t.until('DAWN');
+/** Until whatever was on its way has come, one way or another. */
+const later = (t: TestMatch, ms: number): Outbound[] => {
+  t.run(ms);
   return t.engine.drain();
 };
 
@@ -43,12 +44,15 @@ describe('role data', () => {
 });
 
 describe('generic rules', () => {
-  it('refuses the wrong phase, distance, unseen targets, walls, oneself and foreign abilities', () => {
+  it('refuses meetings, the first moments, distance, unseen targets, walls, oneself and foreign abilities', () => {
     const t = matchWith(['bandit', 'sheriff', 'doctor', 'hunter', 'priest']);
     const [bandit, sheriff, doctor] = t.p as [Player, Player, Player];
     t.until('DAY');
-    expect(use(t, bandit, 'murder', { playerId: sheriff.id })).toEqual(refused('error.only_night'));
+    expect(use(t, bandit, 'murder', { playerId: sheriff.id })).toEqual(refused('error.cooldown'));
+    meet(t);
+    expect(use(t, bandit, 'murder', { playerId: sheriff.id })).toEqual(refused('error.not_now'));
     midnight(t);
+    rested(t);
     scatter(t.m);
     expect(use(t, bandit, 'murder', { playerId: doctor.id })).toEqual(refused('error.target_not_seen'));
     place(bandit, 10, 14);
@@ -75,13 +79,17 @@ describe('generic rules', () => {
     expect(sheriff.alive).toBe(true);
     expect(told(t.engine.drain(), bandit)).toContain('notify.cast_cancelled');
     expect(use(t, bandit, 'murder', { playerId: sheriff.id }).ok).toBe(false);
-    // The use was not spent.
+    // It was not spent.
     t.run(3000);
     place(sheriff, 11, 14);
     expect(use(t, bandit, 'murder', { playerId: sheriff.id })).toMatchObject(ok);
     t.run(1500);
     expect(sheriff.alive).toBe(false);
-    expect(use(t, bandit, 'murder', { playerId: hunter.id })).toEqual(refused('error.no_uses_phase'));
+    place(hunter, 10, 15);
+    expect(use(t, bandit, 'murder', { playerId: hunter.id })).toEqual(refused('error.cooldown'));
+    t.run(35000);
+    place(hunter, 10, 15);
+    expect(use(t, bandit, 'murder', { playerId: hunter.id })).toMatchObject(ok);
   });
 
   it('accepts a silhouette by its opaque id, never by the real one', () => {
@@ -106,7 +114,7 @@ describe('generic rules', () => {
     expect(sheriff.alive).toBe(false);
     expect(t.engine.startPayload(postman.id).players.find((p) => p.id === sheriff.id)?.alive).toBe(true);
     expect(use(t, postman, 'anonymous_letter', { playerId: sheriff.id, text: 'cuidado' })).toMatchObject(ok);
-    sunrise(t);
+    meet(t);
     expect(t.engine.startPayload(postman.id).players.find((p) => p.id === sheriff.id)?.alive).toBe(false);
   });
 });
@@ -116,14 +124,15 @@ describe('town', () => {
     const readings = (subject: 'bandit' | 'hunter', framed: boolean) => {
       const n = { behaviour_suspicious: 0, behaviour_murky: 0, behaviour_calm: 0 };
       for (let i = 0; i < 120; i++) {
-        const t = matchWith(['sheriff', subject, subject === 'bandit' ? 'hunter' : 'bandit', 'priest'], { seed: `r${i}`, settings: (s) => void (s.durations.night = 20) });
-        t.until('NIGHT');
+        const t = matchWith(['sheriff', subject, subject === 'bandit' ? 'hunter' : 'bandit', 'priest'], { seed: `r${i}` });
+        t.until('DAY');
+        rested(t);
         const [sheriff, target] = t.p as [Player, Player];
         place(sheriff, 10, 14);
         place(target, 11, 14);
-        if (framed) target.framed = 0.6;
+        if (framed) target.framed = { suspicion: 0.6, until: t.m.now + 60000 };
         use(t, sheriff, 'read_suspect', { playerId: target.id });
-        t.until('DAWN');
+        t.run(13000);
         for (const k of Object.keys(n) as (keyof typeof n)[]) n[k] += has(t, sheriff, k).length;
       }
       return n;
@@ -171,14 +180,17 @@ describe('town', () => {
     expect(told(out, doctor)).toContain('notify.patient_attacked');
     // The survivor saw the attacker's face from a step away.
     expect(has(t, sheriff, 'witness_clear')[0]?.subject).toBe(bandit.id);
-    t.until('DAY');
-    t.until('NIGHT');
+    rested(t);
     place(doctor, 10, 14);
     place(sheriff, 11, 14);
+    t.run(50);
     expect(use(t, doctor, 'night_watch', { playerId: sheriff.id })).toEqual(refused('error.same_patient'));
     expect(use(t, doctor, 'night_watch', { playerId: doctor.id })).toMatchObject(ok);
-    t.until('DAY');
-    t.until('NIGHT');
+    t.run(2200);
+    expect(doctor.protections).toHaveLength(1);
+    // It does not last forever.
+    t.run(46000);
+    expect(doctor.protections).toHaveLength(0);
     doctor.lastPatient = null;
     expect(use(t, doctor, 'night_watch', { playerId: doctor.id })).toEqual(refused('error.self_protect_used'));
   });
@@ -186,11 +198,11 @@ describe('town', () => {
   it('doctor: the antidote cures, and is wasted on the healthy', () => {
     const t = duel('doctor', 'sheriff', 'bandit', 'priest', 'hunter');
     const [doctor, sheriff] = t.p as [Player, Player];
-    sheriff.poison = { by: t.p[2]!.id, dawns: 1, felt: true };
+    sheriff.poison = { by: t.p[2]!.id, diesAt: t.m.now + 20000 };
     use(t, doctor, 'antidote', { playerId: sheriff.id });
     t.run(2700);
     expect(sheriff.poison).toBeNull();
-    sunrise(t);
+    t.run(20000);
     expect(sheriff.alive).toBe(true);
   });
 
@@ -253,10 +265,12 @@ describe('town', () => {
     expect(trades).toContain('role.sheriff.name');
     expect(new Set(trades).size).toBe(2);
     expect(e.params['cause']).toEqual({ key: 'cause.knife' });
+    expect(e.params['from']).toMatch(/^\d\d:\d\d$/);
+    expect(e.params['last']).toHaveProperty('key');
   });
 
   it('watchman: describes who came and went, without names', () => {
-    const t = matchWith(['watchman', 'bandit', 'sheriff', 'priest', 'hunter']);
+    const t = matchWith(['watchman', 'bandit', 'sheriff', 'priest', 'hunter'], { settings: (s) => void (s.durations.night = 90) });
     midnight(t);
     scatter(t.m);
     const [watchman, bandit] = t.p as [Player, Player];
@@ -268,7 +282,7 @@ describe('town', () => {
     t.engine.input(bandit.id, { seq: 1, dx: 0, dy: -1 });
     t.run(1000);
     t.engine.input(bandit.id, { seq: 2, dx: 0, dy: 0 });
-    sunrise(t);
+    t.run(41000);
     const e = has(t, watchman, 'stakeout')[0]!;
     expect(e.params['count']).toBe(1);
     expect(JSON.stringify(e.params)).toMatch(/look\./);
@@ -307,7 +321,7 @@ describe('town', () => {
       const [bartender, bandit] = t.p as [Player, Player];
       t.m.placeLog.push({ buildingId: 'b_saloon', playerId: bandit.id, dir: 'in', t: t.m.now - t.m.start, round: 1, phase: 'DAY', clock: '10:00' });
       expect(use(t, bartender, 'house_rumors', { placeId: 'a_saloon' })).toMatchObject(ok);
-      sunrise(t);
+      t.run(8000);
       const text = JSON.stringify(has(t, bartender, 'house_rumors')[0]!.params['list']);
       if (text.includes(bandit.name)) real++;
       total += text.split('list.name').length - 1;
@@ -329,11 +343,11 @@ describe('town', () => {
     use(t, spy, 'tail', { playerId: sheriff.id });
     use(t, thief, 'pickpocket', { playerId: sheriff.id });
     t.run(2200);
-    expect(sheriff.framed).toBe(0);
+    expect(sheriff.framed).toBeNull();
     expect(spy.tailing).toBeNull();
     expect(sheriff.dollars).toBe(5);
     expect(told(t.engine.drain(), forger)).toContain('notify.blessed_against');
-    expect(told(sunrise(t), priest)).toContain('notify.blessing_held');
+    expect(told(later(t, 61000), priest)).toContain('notify.blessing_held');
     expect(priest.deeds.get('ability_success')).toBe(1);
   });
 
@@ -400,11 +414,11 @@ describe('gang', () => {
     const wire = t.engine.drain().find((o) => o.event === 'evidence:found')!;
     expect(Object.keys(wire.payload as object).sort()).toEqual(['clock', 'id', 'origin', 'placeName', 'reliability', 'round', 'sharedBy', 'text', 'type', 'x', 'y']);
     expect(JSON.stringify(wire.payload)).not.toMatch(/forg|tamper/i);
-    t.until('DISCUSSION');
-    t.run(3500);
+    meet(t);
     expect(t.engine.command(forger.id, { type: 'share_evidence', data: { nonce: 'share-1', evidenceId: e.id } })).toMatchObject(ok);
     expect(heldBy(t.m, hunter).map((x) => x.id)).toContain(e.id);
     t.until('DAY');
+    rested(t);
     expect(use(t, forger, 'tamper', { evidenceId: e.id })).toEqual(refused('error.evidence_public'));
   });
 
@@ -445,39 +459,36 @@ describe('gang', () => {
     place(spy, 7, 14);
     expect(t.engine.snapshot(spy.id)!.actors.find((a) => a.id === sheriff.id)?.seen).toBe('clear');
     t.m.placeLog.push({ buildingId: 'b_clinic', playerId: sheriff.id, dir: 'in', t: t.m.now - t.m.start, round: 1, phase: 'NIGHT', clock: '22:00' });
-    sunrise(t);
+    t.run(41000);
     expect(JSON.stringify(has(t, spy, 'tail')[0]!.params['list'])).toContain('clinic');
   });
 
-  it('poisoner: sickness at the first dawn, death at the second, medicine in between', () => {
+  it('poisoner: sickness after a moment, death a minute later, medicine in between', () => {
     for (const cured of [true, false]) {
       const t = duel('poisoner', 'sheriff', 'hunter', 'priest', 'doctor', 'watchman');
       const [poisoner, sheriff] = t.p as [Player, Player];
       expect(use(t, poisoner, 'poison', { playerId: sheriff.id })).toMatchObject(ok);
       t.run(1500);
       expect(t.engine.startPayload(sheriff.id).self.statuses).toEqual([]);
-      expect(told(sunrise(t), sheriff)).toContain('notify.poisoned');
-      t.until('DAY');
+      expect(told(later(t, 13000), sheriff)).toContain('notify.poisoned');
+      expect(t.engine.startPayload(sheriff.id).self.statuses.map((s) => s.id)).toEqual(['poisoned']);
       if (cured) {
         place(sheriff, 45, 5.5);
         expect(touch(t, sheriff, 'i_medicine_clinic')).toMatchObject(ok);
         t.run(1200);
         expect(sheriff.poison).toBeNull();
       }
-      t.until('DAWN');
+      t.run(51000);
       expect(sheriff.alive).toBe(cured);
     }
   });
 
-  it('gunslinger: from the second night on, loud, and the casing lies where the shot was fired', () => {
+  it('gunslinger: not in the first minute, loud, and the casing lies where the shot was fired', () => {
     const t = duel('gunslinger', 'sheriff', 'hunter', 'priest', 'doctor', 'watchman');
     const [gun, sheriff, hunter] = t.p as [Player, Player, Player];
-    expect(use(t, gun, 'long_shot', { playerId: sheriff.id })).toEqual(refused('error.too_early'));
-    t.until('DAY');
-    midnight(t);
-    t.run(1000);
-    scatter(t.m);
-    place(gun, 10, 14);
+    const fresh = matchWith(['gunslinger', 'sheriff', 'hunter', 'priest']);
+    fresh.until('DAY');
+    expect(use(fresh, fresh.p[0]!, 'long_shot', { playerId: fresh.p[1]!.id })).toEqual(refused('error.cooldown'));
     place(sheriff, 15.5, 14);
     t.engine.drain();
     expect(use(t, gun, 'long_shot', { playerId: sheriff.id })).toMatchObject(ok);
@@ -518,6 +529,8 @@ describe('gang', () => {
     expect(body.found).toBe(true);
     // Dropping by hand works too, and cuffs make the body fall.
     place(smuggler, body.pos.x, body.pos.y);
+    rested(t);
+    t.run(50);
     use(t, smuggler, 'haul_body', { bodyId: body.id });
     t.run(1700);
     expect(use(t, smuggler, 'drop_body')).toMatchObject(ok);
@@ -530,8 +543,9 @@ describe('neutrals', () => {
   it('gambler: the ace works about six times in ten', () => {
     let saved = 0;
     for (let i = 0; i < 80; i++) {
-      const t = matchWith(['bandit', 'gambler', 'hunter', 'priest', 'doctor'], { seed: `g${i}`, settings: (s) => void (s.durations.night = 20) });
-      t.until('NIGHT');
+      const t = matchWith(['bandit', 'gambler', 'hunter', 'priest', 'doctor'], { seed: `g${i}` });
+      t.until('DAY');
+      rested(t);
       const [bandit, gambler] = t.p as [Player, Player];
       use(t, gambler, 'ace_sleeve');
       t.run(5000);
@@ -549,12 +563,8 @@ describe('neutrals', () => {
     const t = duel('hired_gun', 'sheriff', 'hunter', 'priest', 'bandit', 'doctor');
     const [gun, sheriff, hunter] = t.p as [Player, Player, Player];
     gun.goal.targetId = sheriff.id;
-    t.until('DAY');
-    midnight(t);
-    scatter(t.m);
-    place(gun, 10, 14);
-    place(sheriff, 11, 14);
     place(hunter, 10, 15);
+    t.run(50);
     expect(use(t, gun, 'contract', { playerId: hunter.id })).toEqual(refused('error.not_your_contract'));
     expect(use(t, gun, 'contract', { playerId: sheriff.id })).toMatchObject(ok);
     t.run(1700);
@@ -606,7 +616,7 @@ describe('neutrals', () => {
     t.run(1500);
     expect(survivor.alive).toBe(true);
     survivor.abilities[0]!.usedMatch = 2;
-    survivor.abilities[0]!.usedPhase = 0;
+    survivor.abilities[0]!.readyAt = 0;
     expect(use(t, survivor, 'hunker_down')).toEqual(refused('error.no_uses_match'));
   });
 
@@ -620,10 +630,12 @@ describe('neutrals', () => {
     use(t, robber, 'plunder', { bodyId: body.id });
     t.run(3700);
     expect(robber.goal.progress).toBe(1);
+    rested(t);
     expect(use(t, robber, 'plunder', { bodyId: body.id })).toEqual(refused('error.nothing_left'));
     // Digging at the cemetery also counts, one grave a round.
     t.m.bodies.push({ ...body, id: 'b_old', relicTaken: false, stage: 'gone' });
     place(robber, 54, 21);
+    robber.errands = [];
     touch(t, robber, 'i_grave');
     t.run(1200);
     expect(robber.goal.done).toBe(true);
