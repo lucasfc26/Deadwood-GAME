@@ -1,6 +1,6 @@
 import { ABILITIES_BY_ID } from '@deadwood/game-data';
 import { standingSpot } from './interact.js';
-import type { CrisisSite, GameStart, PhaseInfo, PublicPlayer, SelfState, Snapshot, TrialState } from '@deadwood/protocol';
+import type { CrisisSite, GameStart, NewsReport, PhaseInfo, PublicPlayer, SelfState, Snapshot, TrialState } from '@deadwood/protocol';
 import type { EvidenceView, Interactable, Phase, PlayerId, Rng, SabotageId, TownMap, WorldPos } from '@deadwood/shared';
 import type { MatchEngine, Outbound, World } from '../contracts.js';
 
@@ -9,6 +9,19 @@ import type { MatchEngine, Outbound, World } from '../contracts.js';
  * what the engine sends to that one player, so it cannot cheat, and it doubles as a check that the public payloads are
  * enough to play. It is not meant to be clever.
  */
+/** Somebody, or oneself, at a place at a time of the town's clock (minutes since midnight). */
+export interface Sighting { id: PlayerId; place: string; at: number }
+/** What a death and a sighting have in common. */
+export interface Lead extends Sighting { victim: string; from: string; to: string }
+const DAY_MINUTES = 1440;
+const minutesOf = (clock: string): number => { const [h, m] = clock.split(':').map(Number); return (h ?? 0) * 60 + (m ?? 0); };
+/** Whether a moment falls within a window of the clock, which may run past midnight. */
+export const within = (at: number, from: string, to: string, slack: number): boolean => {
+  const start = minutesOf(from) - slack;
+  const length = (minutesOf(to) - minutesOf(from) + DAY_MINUTES) % DAY_MINUTES + 2 * slack;
+  return (((at - start) % DAY_MINUTES) + DAY_MINUTES) % DAY_MINUTES <= length;
+};
+
 export class Agent {
   self: SelfState;
   players: PublicPlayer[];
@@ -20,6 +33,11 @@ export class Agent {
   readonly names = new Map<string, PlayerId>();
   /** How guilty everyone looks, from evidence naming them. */
   readonly suspicion = new Map<PlayerId, number>();
+  /** Who was seen where a body was found, about when it must have happened. */
+  readonly leads = new Map<PlayerId, Lead>();
+  /** The last deaths in the paper, to tell where one was at the time. */
+  protected deaths: { place: string; from: string; to: string }[] = [];
+  protected seen: Sighting[] = [];
   readonly errors: string[] = [];
   private path: WorldPos[] = [];
   private goalItem: string | null = null;
@@ -50,7 +68,10 @@ export class Agent {
   receive(o: Outbound): void {
     if (o.event === 'game:self') this.self = o.payload;
     else if (o.event === 'game:players') this.players = o.payload;
-    else if (o.event === 'game:news') for (const id of o.payload.outlaws) this.suspicion.set(id, 100);
+    else if (o.event === 'game:news') {
+      for (const id of o.payload.outlaws) this.suspicion.set(id, 100);
+      this.compare(o.payload.deaths);
+    }
     else if (o.event === 'trial:state') this.trial = o.payload;
     else if (o.event === 'game:phase') {
       if (o.payload.phase !== this.phase) {
@@ -58,10 +79,44 @@ export class Agent {
         this.goalItem = null;
         this.quarry = null;
       }
+      // Back to the street: what matters now is what comes next.
+      if (this.phase === 'RESOLUTION') this.seen = [];
       this.phase = o.payload.phase;
       this.info = o.payload;
     } else if (o.event === 'evidence:found') this.learn(o.payload);
   }
+  /** Reads the paper against one's own memory: who was there at the time? */
+  private compare(deaths: NewsReport['deaths']): void {
+    this.deaths = deaths.filter((d) => d.from !== '').map((d) => ({ place: d.placeName, from: d.from, to: d.to }));
+    const dead = new Set(deaths.map((d) => d.playerId));
+    for (const d of deaths) {
+      if (d.from === '') continue;
+      const met = new Set<PlayerId>();
+      for (const s of this.seen) {
+        if (s.place !== d.placeName || s.id === this.id || dead.has(s.id) || met.has(s.id) || !within(s.at, d.from, d.to, 10)) continue;
+        met.add(s.id);
+        this.leads.set(s.id, { ...s, victim: this.players.find((p) => p.id === d.playerId)?.name ?? '', from: d.from, to: d.to });
+        this.suspicion.set(s.id, (this.suspicion.get(s.id) ?? 0) + 1.5);
+      }
+    }
+  }
+  /** Minutes since midnight on the town's clock. */
+  private townTime(t: number): number {
+    const { clock, startedAt, endsAt } = this.info;
+    return clock.from + (clock.to - clock.from) * Math.min(1, Math.max(0, (t - startedAt) / Math.max(1, endsAt - startedAt)));
+  }
+  private remember(s: Snapshot): void {
+    const at = this.townTime(s.t);
+    const place = (p: WorldPos): string => this.world.areaAt(p)?.name ?? this.world.map.lore.townName;
+    const note = (id: PlayerId, p: WorldPos): void => {
+      const where = place(p);
+      const last = this.seen.findLast((x) => x.id === id);
+      if (last?.place !== where || Math.abs(at - last.at) >= 15) this.seen.push({ id, place: where, at });
+    };
+    note(this.id, s.you);
+    for (const a of s.actors) if (a.seen === 'clear') note(a.id, a);
+  }
+
   private learn(e: EvidenceView): void {
     this.evidence.set(e.id, e);
     const id = this.names.get(String(e.text.params?.['name'] ?? ''));
@@ -86,6 +141,7 @@ export class Agent {
       if (!roaming || !this.ghosts || this.self.faction !== 'TOWN' || this.work()) return;
       return this.wander();
     }
+    if (roaming) this.remember(snap);
     if (this.phase === 'DISCUSSION' || this.phase === 'VOTING') return this.debate();
     if (!roaming) return this.stop();
     if (this.self.statuses.some((x) => x.id === 'trapped' || x.id === 'detained')) return this.stop();
@@ -294,16 +350,32 @@ export class Agent {
       const mine = [...this.evidence.values()].filter((e) => !e.sharedBy && e.text.params?.['name'] && !this.self.allies.some((a) => this.names.get(String(e.text.params?.['name'])) === a.id));
       if (mine.length > 0 && (t.accusationsLeft === 0 || this.rng.chance(0.6))) this.send({ type: 'share_evidence', data: { evidenceId: this.rng.pick(mine).id } });
       else if (t.accusationsLeft > 0) {
-        const target = this.mostSuspicious(this.others().map((p) => p.id).filter((id) => !t.accusations.some((a) => a.by === this.id && a.target === id))) ?? (this.rng.chance(0.1) ? this.rng.pick(this.others()).id : null);
+        const target = this.mostSuspicious(this.others().map((p) => p.id).filter((id) => !t.accusations.some((a) => a.by === this.id && a.target === id))) ?? this.hunch();
         if (target) this.send({ type: 'accuse', data: { targetId: target } });
       }
     }
     if (t.stage === 'voting' && t.myVote === undefined && this.rng.chance(0.2)) {
       const options = t.candidates.filter((c) => c !== this.id);
       const enemies = options.filter((c) => !this.self.allies.some((a) => a.id === c));
-      const wanted = this.mostSuspicious(enemies) ?? (enemies.length > 0 && t.accusations.length > 0 && this.rng.chance(0.35) ? this.rng.pick(enemies) : null);
+      const wanted = this.mostSuspicious(enemies) ?? this.sway(enemies, t);
       if (!this.send({ type: 'vote', data: { targetId: wanted } }) && options.length > 0) this.send({ type: 'vote', data: { targetId: this.rng.pick(options) } });
     }
+  }
+
+  /** An accusation out of thin air. The town keeps quiet instead; an outlaw needs somebody to blame. */
+  private hunch(): PlayerId | null {
+    if (this.self.faction === 'TOWN' || !this.rng.chance(0.1)) return null;
+    const pool = this.others().filter((p) => this.mayTarget(p.id));
+    return pool.length > 0 ? this.rng.pick(pool).id : null;
+  }
+  /** A vote without a suspicion of one's own: the town may follow two or more accusers, an outlaw any wind. */
+  private sway(enemies: PlayerId[], t: TrialState): PlayerId | null {
+    const pool = enemies.filter((id) => this.mayTarget(id));
+    if (pool.length === 0 || t.accusations.length === 0) return null;
+    if (this.self.faction !== 'TOWN') return this.rng.chance(0.5) ? this.rng.pick(pool) : null;
+    const against = (id: PlayerId): number => t.accusations.filter((a) => a.target === id).length;
+    const top = pool.reduce((a, b) => (against(b) > against(a) ? b : a));
+    return against(top) >= 2 && this.rng.chance(0.5) ? top : null;
   }
 
   private tryAbility(): boolean {

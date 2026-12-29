@@ -80,23 +80,23 @@ Medição de 29/12/2026, modo história, com missões, crises e reuniões por av
 | Jogadores | Composição (Cidade/Bando/Neutros) | Vitórias da Cidade | Duração média |
 |---|---|---|---|
 | 4 | 2/1/1 | 36% | 3,6 min |
-| 5 | 3/1/1 | 49% | 4,3 min |
-| 6 | 4/1/1 | 57% | 4,9 min |
-| 7 | 4/2/1 | 33% | 6,9 min |
-| 8 | 4/2/2 | 50% | 7,7 min |
+| 5 | 3/1/1 | 50% | 4,2 min |
+| 6 | 4/1/1 | 66% | 4,8 min |
+| 7 | 4/2/1 | 34% | 7,1 min |
+| 8 | 4/2/2 | 53% | 7,8 min |
 | 9 | 5/2/2 | 61% | 9,0 min |
-| 10 | 5/3/2 | 46% | 10,4 min |
-| 11 | 6/3/2 | 52% | 12,1 min |
-| 12 | 7/3/2 | 70% | 12,9 min |
+| 10 | 5/3/2 | 45% | 10,5 min |
+| 11 | 6/3/2 | 51% | 11,7 min |
+| 12 | 7/3/2 | 63% | 12,9 min |
 
-São 200 partidas por linha, com margem de 95% de cerca de 7 pontos. No total de 1.800, 12% acabaram com a cidade destruída e 13% tiveram os
+São 200 partidas por linha, com margem de 95% de cerca de 7 pontos. No total de 1.800, 11% acabaram com a cidade destruída e 13% tiveram os
 nomes publicados pelas missões. Mesas de oito têm de duas a três crises por partida.
 
 As medições do modo antigo, com amanhecer e julgamento a cada rodada, não valem mais.
 
 Pontos em aberto:
 
-- **Quatro e sete jogadores** pendem para o Bando; **nove e doze**, para a Cidade.
+- **Quatro e sete jogadores** pendem para o Bando; **seis, nove e doze**, para a Cidade.
 - **Gente de verdade** resolve crises conversando, o que os agentes não fazem. Tempo de resolução e espera entre sabotagens são os primeiros
   números a rever depois de partidas reais.
 

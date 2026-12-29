@@ -11,7 +11,15 @@ export const BOT_LINES = {
   morning: ['Alguém viu alguma coisa ontem à noite?', 'Você leu o jornal?', 'Dormi com um olho aberto.', 'Quem andou pela rua de noite?'],
   crisis: ['Corram, precisam de nós!', 'Alguém me ajuda aqui?', 'Estou indo para lá.', 'Depressa, o tempo está acabando!'],
   night: ['Quem está aí?', 'Fique longe de mim.', 'Noite ruim para andar sozinho.', 'Ouvi passos.', 'Melhor ficar perto da luz.', 'Não gosto desse silêncio.'],
-  accuse: ['Acho que foi {name}.', '{name} está muito estranho hoje.', '{name}, onde você estava?'],
+  /** Backed by evidence in hand. */
+  accuse: ['O que eu tenho no caderno aponta para {name}.', 'Juntei as pistas, e elas levam a {name}.', '{name}, explique as provas que eu tenho.'],
+  /** Backed by the speaker's own eyes and the time of death in the paper. */
+  seen: [
+    'Vi {name} {em:place} às {clock}. {victim} morreu ali entre {from} e {to}.',
+    '{name}, o que você fazia {em:place} às {clock}? {victim} morreu ali, entre {from} e {to}.',
+  ],
+  hunch: ['Não tenho prova, mas desconfio de {name}.', 'É só palpite: {name}.'],
+  alibi: ['Às {clock} eu estava {em:place}. Perguntem a quem passou por lá.', 'Não fui eu. Às {clock} eu andava {em:place}.'],
   evidence: ['Olhem o que eu achei.', 'Tenho uma prova. Está na mesa.', 'Isto aqui precisa de explicação.'],
   defense: ['Não fui eu. Olhem as provas antes de votar.', 'Vocês vão se arrepender disso.', 'Estão acusando a pessoa errada.'],
 } as const;

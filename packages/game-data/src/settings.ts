@@ -24,7 +24,7 @@ const STORY: MatchSettings = {
   maxPlayers: 12,
   durations: { preparation: 12, day: 90, night: 70, discussion: 50, defense: 12, voting: 25, resolution: 9 },
   voting: {
-    open: true, allowAbstain: true, absoluteMajority: false, accusationsPerPlayer: 1, mandatory: true, revealRole: true,
+    open: true, allowAbstain: true, absoluteMajority: true, accusationsPerPlayer: 1, mandatory: true, revealRole: true,
     lastWords: true, tie: 'none',
   },
   rules: { revealRoleOnDeath: true, ghosts: true, gangKnowsAllies: true, reconnectSeconds: 120, maxRounds: 8, killCooldown: 35 },
@@ -60,6 +60,7 @@ export function defaultSettings(mode: GameMode = 'story'): MatchSettings {
     s.sabotage = { ...s.sabotage, cooldown: 30, seconds: 65 };
     s.rules.killCooldown = 28;
     s.voting.tie = 'revote';
+    s.voting.absoluteMajority = false;
     s.rules.revealRoleOnDeath = false;
   } else if (mode === 'bang') {
     s.map = 'auto';

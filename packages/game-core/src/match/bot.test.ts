@@ -46,11 +46,27 @@ describe('Bot', () => {
     const { engine, lines, done, deeds } = play(seed, count);
     expect(engine.finished).toBe(true);
     expect(done.size).toBeGreaterThanOrEqual(count / 2);
-    for (const deed of ['interact', 'ability', 'accuse', 'vote']) expect(deeds, deed).toContain(deed);
+    for (const deed of ['interact', 'ability']) expect(deeds, deed).toContain(deed);
     expect(lines.length).toBeGreaterThan(0);
     for (const l of lines) expect(l.text).not.toMatch(/[{}]|undefined/);
     // Company, not noise.
     expect(new Set(lines.map((l) => l.id)).size).toBeLessThan(count * 30);
+  });
+
+  it('accuses with a reason, and nobody blames a beginner on a whim', () => {
+    const said = { seen: 0, hunch: 0 };
+    const all = new Set<string>();
+    for (let k = 0; k < 6; k++) {
+      const { lines, deeds } = play(`reasons-${k}`, 8, 'b0');
+      for (const d of deeds) all.add(d);
+      for (const { text } of lines) {
+        if (/às \d\d:\d\d\. .+ morreu ali entre \d\d:\d\d e \d\d:\d\d|às \d\d:\d\d\? .+ morreu ali/.test(text)) said.seen++;
+        if (/palpite|Não tenho prova/.test(text)) said.hunch++;
+      }
+    }
+    for (const deed of ['accuse', 'vote']) expect(all, deed).toContain(deed);
+    expect(said.seen).toBeGreaterThan(0);
+    expect(said.seen).toBeGreaterThan(said.hunch);
   });
 
   it('leaves whoever is learning alone during the first round', () => {

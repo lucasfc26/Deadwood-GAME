@@ -156,7 +156,10 @@ vê a sua seta. As dicas do topo da tela podem ser desligadas nas configuraçõe
 - O anfitrião os adiciona e remove no lobby. O nome começa sempre com "Bot" e eles nunca viram anfitrião.
 - Sabem apenas o que um jogador na mesma posição saberia: recebem as mesmas mensagens filtradas.
 - Uma sala sem nenhuma pessoa é encerrada, mesmo com bots.
-- Quando há uma só pessoa na partida, os bots não usam habilidades contra ela no primeiro dia e só sabotam a cidade depois de 40 segundos.
+- Quando há uma só pessoa na partida, os bots não usam habilidades contra ela no primeiro dia e só sabotam a cidade depois de 40 segundos. Também não a
+  acusam nesse dia sem ter pista.
+- Acusam pelo que viram, comparando lugar e hora com o jornal, ou pelas provas que têm, e dizem o motivo. Um bot da Cidade sem pista não
+  acusa ninguém; os do Bando e os neutros podem arriscar um palpite.
 
 ## Combate e proteção
 

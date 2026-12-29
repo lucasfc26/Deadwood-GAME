@@ -8,7 +8,7 @@ const SIX = ['sheriff', 'doctor', 'hunter', 'bandit', 'forger', 'survivor'] as c
 
 function discussion(settings?: (s: MatchSettings) => void): TestMatch {
   const t = matchWith([...SIX], { settings: (s) => {
-    // The strictest house rules; the milder defaults have tests of their own.
+    // The strictest house rules.
     Object.assign(s.voting, { absoluteMajority: true, mandatory: false });
     settings?.(s);
   } });
@@ -205,13 +205,19 @@ describe('trial', () => {
     expect(t.engine.startPayload(a.id).trial!.votesNeeded).toBe(3);
   });
 
-  it('by default anybody can be voted for without an accusation, and the most votes are enough', () => {
+  it('by default anybody can be voted for without an accusation, but it takes more than half of the living', () => {
     const t = matchWith([...SIX]);
     meet(t);
     t.until('VOTING');
     expect(t.m.trial!.candidates).toHaveLength(6);
-    ballot(t, [3, 3, 0, null, undefined, undefined]);
-    expect(verdict(t)).toMatchObject({ condemned: t.p[3]!.id });
+    ballot(t, [3, 3, 3, null, undefined, undefined]);
+    expect(verdict(t)).toMatchObject({ condemned: null, reason: 'abstain' });
+
+    const u = matchWith([...SIX]);
+    meet(u);
+    u.until('VOTING');
+    ballot(u, [3, 3, 3, 0, 3, undefined]);
+    expect(verdict(u)).toMatchObject({ condemned: u.p[3]!.id });
   });
 
   it('goes straight to the vote once everybody has heard enough', () => {

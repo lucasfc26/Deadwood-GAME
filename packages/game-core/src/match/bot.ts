@@ -1,8 +1,9 @@
-import { BOT_LINES } from '@deadwood/game-data';
+import { BOT_LINES, formatContent } from '@deadwood/game-data';
 import type { GameStart, Snapshot } from '@deadwood/protocol';
 import type { Interactable, PlayerId, Rng } from '@deadwood/shared';
 import type { MatchEngine, Outbound } from '../contracts.js';
-import { Agent } from './agent.js';
+import { formatClock } from './core.js';
+import { Agent, within } from './agent.js';
 
 /** How often a bot should think. */
 export const BOT_THINK_MS = 250;
@@ -53,14 +54,29 @@ export class Bot extends Agent {
     if (fresh.length > 0) this.say('near', fresh);
   }
 
-  private say(channel: 'near' | 'trial', lines: readonly string[], name = ''): void {
+  private say(channel: 'near' | 'trial', lines: readonly string[], params: Record<string, string> = {}): void {
     this.spokeAt = this.snap?.t ?? 0;
-    this.send({ type: 'chat', data: { channel, text: this.rng.pick(lines).replace('{name}', name) } });
+    this.send({ type: 'chat', data: { channel, text: formatContent({ key: 'line', params }, { line: this.rng.pick(lines) }) } });
+  }
+  /** Nobody is accused without a word of why: what was seen, what the evidence says, or an honest "just a feeling". */
+  private explain(target: PlayerId): void {
+    const name = this.players.find((p) => p.id === target)?.name ?? '';
+    const lead = this.leads.get(target);
+    if (lead) return this.say('trial', BOT_LINES.seen, { name, place: lead.place, clock: formatClock(lead.at), victim: lead.victim, from: lead.from, to: lead.to });
+    this.say('trial', (this.suspicion.get(target) ?? 0) > 1 ? BOT_LINES.accuse : BOT_LINES.hunch, { name });
+  }
+  /** Where one was when it happened. Whoever was right there had better not mention it. */
+  private alibi(): { place: string; clock: string } | null {
+    const d = this.deaths[0];
+    if (!d) return null;
+    const mine = this.seen.filter((s) => s.id === this.id && within(s.at, d.from, d.to, 0));
+    const at = mine[Math.floor(mine.length / 2)];
+    return !at || mine.some((s) => s.place === d.place) ? null : { place: at.place, clock: formatClock(at.at) };
   }
 
   protected override send(cmd: Parameters<Agent['send']>[0]): boolean {
     const ok = super.send(cmd);
-    if (ok && cmd.type === 'accuse') this.say('trial', BOT_LINES.accuse, this.players.find((p) => p.id === cmd.data.targetId)?.name);
+    if (ok && cmd.type === 'accuse') this.explain(cmd.data.targetId);
     if (ok && cmd.type === 'share_evidence' && this.rng.chance(0.6)) this.say('trial', BOT_LINES.evidence);
     return ok;
   }
@@ -74,7 +90,8 @@ export class Bot extends Agent {
     }
     if (this.defendedAt === null) {
       this.defendedAt = now;
-      this.say('trial', BOT_LINES.defense);
+      const alibi = this.alibi();
+      this.say('trial', alibi ? BOT_LINES.alibi : BOT_LINES.defense, alibi ?? {});
     } else if (now - this.defendedAt > DEFENSE_MS) {
       this.defendedAt = Infinity;
       this.send({ type: 'rest', data: {} });

@@ -18,7 +18,7 @@ Atualizado em 29/12/2026. "Verificado" quer dizer que foi executado, não apenas
 
 - Instalar no servidor Ubuntu, ao lado da loja (roteiro em `DEPLOY.md`). O login pela loja já foi testado com a API dela, em um
   banco descartável.
-- Rever salas de 4 e 7 jogadores, que pendem para o Bando, e de 9 e 12, que pendem para a Cidade. Ver `GAME_DESIGN.md`.
+- Rever salas de 4 e 7 jogadores, que pendem para o Bando, e de 6, 9 e 12, que pendem para a Cidade. Ver `GAME_DESIGN.md`.
 - Partidas com pessoas: balanceamento, clareza das regras e som. Os números atuais vêm de agentes quase aleatórios.
 - Ouvir o áudio inteiro, começando pelas vozes sintéticas (grito, coiote, cavalo, galo), a gaita e o tiro. Página de teste:
   `npx vite --port 5184 --strictPort` em `apps/client`, depois `/src/audio/dev.html`.
