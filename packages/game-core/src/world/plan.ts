@@ -10,7 +10,7 @@
  * Lots face the street south of them, or the avenue / the plaza to their east: the two directions the camera sees.
  * Buildings are packed into the eight half-rows by random search, so blocks, alleys and neighbours differ every time.
  */
-import type { Rect, Rng } from '@deadwood/shared';
+import type { Rect, Rng, TownSize } from '@deadwood/shared';
 import type { BuildingKind } from './interiors.js';
 
 export interface LotRequest {
@@ -51,8 +51,14 @@ export interface Plan {
 /** First playable tile: leaves room for the barrier and some scenery beyond it. */
 const MARGIN = 5;
 const FRINGE = 2;
-const STREET_WIDTHS = [5, 7, 6, 4] as const;
-const PLAZA_DEPTH = 12;
+/** Fewest and most homes. */
+export const HOMES = { small: [2, 2], medium: [3, 5], large: [8, 9] } as const;
+const SHAPES = {
+  small: { streets: [4, 6, 4, 3], plaza: [12, 13], plazaDepth: 11, width: 0 },
+  medium: { streets: [5, 7, 6, 4], plaza: [15, 17], plazaDepth: 12, width: 72 },
+  large: { streets: [6, 8, 7, 5], plaza: [18, 20], plazaDepth: 14, width: 100 },
+} as const;
+type Shape = (typeof SHAPES)[TownSize];
 
 interface Item {
   building: number | null;
@@ -70,18 +76,22 @@ const ROW_COST: Record<BuildingKind, readonly [number, number, number, number]> 
   church: [8, 6, 1, 0], warehouse: [0, 8, 6, 1], blacksmith: [1, 5, 4, 0], station: [0, 99, 99, 99], residence: [1, 6, 3, 0],
 };
 
-export function planTown(rng: Rng, requests: readonly LotRequest[]): Plan {
-  const rail: Plan['rail'] = rng.chance(0.5) ? 'N' : 'W';
+export function planTown(rng: Rng, requests: readonly LotRequest[], size: TownSize = 'medium'): Plan {
+  const shape = SHAPES[size];
+  // Tracks along the west need a freight yard, which a small town has no room for.
+  const rail: Plan['rail'] = rng.chance(0.5) || size === 'small' ? 'N' : 'W';
   // Rows 0-1 and rows 2-3 are packed separately: each pair has its own avenue position within a shared total width.
   let best: { cells: Item[][]; needs: Pair[]; total: number; score: number } | null = null;
-  for (let attempt = 0; attempt < 160; attempt++) {
-    const cells = assign(rng, requests, rail);
+  for (let attempt = 0; attempt < (size === 'small' ? 600 : 160); attempt++) {
+    const cells = assign(rng, requests, rail, shape);
     const widths = cells.map(need);
     const needs: Pair[] = [0, 1].map((p) => [Math.max(widths[p * 4]!, widths[p * 4 + 2]!), Math.max(widths[p * 4 + 1]!, widths[p * 4 + 3]!)]);
     const total = Math.max(...needs.map(([l, r]) => l + r));
     // Squared, so that one deserted half-row costs more than several slightly loose ones.
     const uneven = widths.reduce((sum, n) => sum + (n < total / 2 ? (total / 2 - n) ** 2 : 0), 0);
-    const score = total * 4 + uneven * 0.08;
+    // A compact town also saves on depth: deep buildings share a row.
+    const deep = size === 'small' ? [0, 2, 4, 6].reduce((sum, c) => sum + Math.max(...[...cells[c]!, ...cells[c + 1]!].map(depth)), 0) : 0;
+    const score = (total + deep) * 4 + uneven * (size === 'small' ? 0 : 0.08);
     if (!best || score < best.score) best = { cells, needs, total, score };
   }
   if (!best) throw new Error('unreachable');
@@ -89,7 +99,7 @@ export function planTown(rng: Rng, requests: readonly LotRequest[]): Plan {
   const avenueW = rng.int(4, 5);
   const left = rail === 'W' ? MARGIN + 18 : MARGIN + FRINGE;
   // Never smaller than the promised town, even on a lucky packing.
-  const total = Math.max(best.total, 72 - left - avenueW - FRINGE - MARGIN);
+  const total = Math.max(best.total, shape.width - left - avenueW - FRINGE - MARGIN);
   const avenues = needs.map(([l, r]) => left + rng.int(l, total - r));
   const right = left + total + avenueW;
 
@@ -109,7 +119,7 @@ export function planTown(rng: Rng, requests: readonly LotRequest[]): Plan {
     layCell(rng, plan, row[0]!, left, avenue - left, y, rowDepth, 0);
     layCell(rng, plan, row[1]!, avenue + avenueW, right - avenue - avenueW, y, rowDepth, 1);
     y += rowDepth;
-    const h = STREET_WIDTHS[r] as number;
+    const h = shape.streets[r] as number;
     // Each half of the avenue spans two rows and meets the main street on its own side.
     if (r === 1) plan.streets.push({ x: avenue, y: top, w: avenueW, h: y - top, role: 'avenue' });
     if (r === 3) plan.streets.push({ x: avenue, y: crossing, w: avenueW, h: y + h - crossing, role: 'avenue' });
@@ -134,11 +144,11 @@ export function planTown(rng: Rng, requests: readonly LotRequest[]): Plan {
 type Pair = [left: number, right: number];
 const need = (items: readonly Item[]): number => (items.length === 0 ? 0 : items.reduce((s, i) => s + width(i), 0) + 2 * (items.length - 1));
 
-function assign(rng: Rng, requests: readonly LotRequest[], rail: Plan['rail']): Item[][] {
+function assign(rng: Rng, requests: readonly LotRequest[], rail: Plan['rail'], shape: Shape): Item[][] {
   const cells: Item[][] = Array.from({ length: 8 }, () => []);
   const item = (i: number): Item => ({ building: i, kind: requests[i]!.kind, w: requests[i]!.w, d: requests[i]!.d, front: 'S' });
   const plazaCell = rng.pick([2, 3, 4, 5]);
-  cells[plazaCell]!.push({ building: null, kind: 'plaza', w: rng.int(15, 17), d: PLAZA_DEPTH, front: 'S' });
+  cells[plazaCell]!.push({ building: null, kind: 'plaza', w: rng.int(shape.plaza[0], shape.plaza[1]), d: shape.plazaDepth, front: 'S' });
   const rest: number[] = [];
   requests.forEach((q, i) => {
     if (q.kind === 'station') {

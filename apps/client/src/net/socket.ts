@@ -1,4 +1,4 @@
-import type { Ack, ClientEvent, ClientPayload, MoveInput, ServerEvent, ServerEvents } from '@deadwood/protocol';
+import type { Ack, AimInput, ClientEvent, ClientPayload, MoveInput, ServerEvent, ServerEvents } from '@deadwood/protocol';
 import { io, type Socket } from 'socket.io-client';
 import { isMsg } from './errors';
 
@@ -10,7 +10,7 @@ import { isMsg } from './errors';
  * - rejected: the session is no longer valid (or was opened elsewhere); needs a new login.
  */
 export type ConnectionStatus = 'idle' | 'connecting' | 'online' | 'reconnecting' | 'rejected';
-export type AckEvent = Exclude<ClientEvent, 'player:move'>;
+export type AckEvent = Exclude<ClientEvent, 'player:move' | 'gun:aim'>;
 export type Command<E extends AckEvent> = Omit<ClientPayload<E>, 'nonce'>;
 
 export interface SocketApi {
@@ -22,6 +22,7 @@ export interface SocketApi {
   /** Never rejects: transport problems come back as a failed Ack. */
   send<E extends AckEvent>(event: E, payload: Command<E>): Promise<Ack<unknown>>;
   move(input: MoveInput): void;
+  aim(input: AimInput): void;
 }
 
 /** Transport surface actually used, so tests can fake it. */
@@ -167,6 +168,12 @@ export function createSocketClient(opts: SocketOptions): SocketApi {
     move: (input) => {
       // Stale movement is worthless: drop it rather than queueing while offline.
       if (socket.connected) transport.volatile('player:move', input);
+    },
+    aim: (input) => {
+      if (!socket.connected) return;
+      // Another direction follows in a moment, but a shot is only fired once: that one may not be dropped.
+      if (input.state === 'aim') transport.volatile('gun:aim', input);
+      else socket.emit('gun:aim', input);
     },
   };
 }

@@ -1,6 +1,6 @@
 # Estado da implementação
 
-Atualizado em 28/12/2026. "Verificado" quer dizer que foi executado, não apenas escrito.
+Atualizado em 29/12/2026. "Verificado" quer dizer que foi executado, não apenas escrito.
 
 | Etapa do roadmap | Estado | Como foi verificada |
 |---|---|---|
@@ -34,6 +34,9 @@ de verdade. Verificado no navegador e por testes.
 
 Depois: velocidade única, sem corrida; julgamento na delegacia; condenado preso na cela, com o fantasma livre; mãos e braços
 dos personagens corrigidos.
+
+Depois: modos Bang Bang e Rescue, tamanho da cidade e escolha manual de times e classes. Verificado por testes, por centenas de
+partidas entre bots e no navegador. Falta jogar com pessoas, e os testes de banco não rodaram depois dessas mudanças.
 
 ## Diferença em relação ao roadmap original
 

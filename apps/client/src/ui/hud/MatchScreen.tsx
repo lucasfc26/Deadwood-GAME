@@ -16,6 +16,7 @@ import { MapPanel, Minimap } from './Minimap';
 import { AbilitiesPanel, Dock, InfoPanel, InventoryPanel, NotebookPanel } from './Panels';
 import { RolePanel } from './RolePanel';
 import { RoleReveal } from './RoleReveal';
+import { Countdown, DuelCoach, GunHud, KillFeed, ScorePanel, useDuel } from './Shootout';
 import { Toasts } from './Toasts';
 import { PhasePlate } from './TopBar';
 import { TrialPanel, Verdict } from './Trial';
@@ -82,6 +83,7 @@ export default function MatchScreen() {
   const alive = useMatch((s) => s.self?.alive ?? true);
   const jailed = useMatch((s) => s.players.some((p) => p.id === s.you && p.cell !== undefined));
   const finished = useMatch((s) => s.phase?.phase === 'FINISHED');
+  const duel = useDuel();
   const depth = useSignal(overlayDepth);
   const [typing, setTyping] = useState(false);
   const [emotes, setEmotes] = useState(false);
@@ -107,6 +109,7 @@ export default function MatchScreen() {
       const busyElsewhere = overlayDepth.value > (ui.panel ? 1 : 0);
       if (busyElsewhere) return;
       const panels: Record<string, 'info' | 'map' | 'notebook' | 'inventory' | 'abilities'> = { Tab: 'info', m: 'map', j: 'notebook', i: 'inventory', k: 'abilities' };
+      if (useMatch.getState().shootout && e.key !== 'm' && e.key !== 'M' && (e.key === 'Tab' || /^[jik]$/i.test(e.key))) { if (e.key === 'Tab' && !ui.panel) e.preventDefault(); return; }
       const target = panels[e.key.length === 1 ? e.key.toLowerCase() : e.key];
       if (target) {
         // Inside a dialog Tab must keep moving the focus; only the panel it opened may be closed with it.
@@ -134,21 +137,20 @@ export default function MatchScreen() {
       <GuideArrow />
       <HoverPrompt />
       <div className="hud">
-        <div className="hud-tl"><RolePanel /></div>
-        <div className="hud-top"><PhasePlate /><Coach />{alive || finished ? null : <p className="ghost-note"><Icon name={jailed ? 'handcuffs' : 'skull'} />{t(jailed ? 'hud.jailNote' : 'hud.ghostNote')}</p>}</div>
-        <div className="hud-tr">{trial ? <TrialPanel /> : <Minimap />}<Toasts /></div>
+        <div className="hud-tl">{duel ? <ScorePanel /> : <RolePanel />}</div>
+        <div className="hud-top"><PhasePlate />{duel ? <DuelCoach /> : <Coach />}{alive || finished ? null : <p className="ghost-note"><Icon name={jailed ? 'handcuffs' : 'skull'} />{t(duel ? 'duel.ghost' : jailed ? 'hud.jailNote' : 'hud.ghostNote')}</p>}</div>
+        <div className="hud-tr">{trial ? <TrialPanel /> : <Minimap />}{duel ? <KillFeed /> : null}<Toasts /></div>
         <div className="hud-bl"><Chat inputRef={chatInput} docked={trial !== null} /></div>
-        <div className="hud-bottom"><TargetingBanner /><BusyRing />{trial ? null : <AbilityBar />}</div>
+        <div className="hud-bottom"><TargetingBanner /><BusyRing />{duel ? <GunHud /> : trial ? null : <AbilityBar />}</div>
         <div className="hud-br">
           {emotes ? <Emotes onClose={() => setEmotes(false)} /> : null}
           {alive ? <button type="button" className="ibtn" aria-label={`${t('hud.emotes')} (G)`} data-tip={`${t('hud.emotes')} (G)`} data-tip-at="left" aria-expanded={emotes} onClick={() => setEmotes((v) => !v)}><Icon name="hand" /></button> : null}
           <Dock />
         </div>
       </div>
-      <Verdict />
-      <Dawn />
+      {duel ? <Countdown /> : <><Verdict /><Dawn /></>}
       <LoadingTown />
-      <RoleReveal />
+      {duel ? null : <RoleReveal />}
       {panel === 'info' ? <InfoPanel onClose={close} /> : panel === 'map' ? <MapPanel onClose={close} /> : panel === 'notebook' ? <NotebookPanel onClose={close} /> : panel === 'inventory' ? <InventoryPanel onClose={close} />
         : panel === 'abilities' ? <AbilitiesPanel onClose={close} /> : panel === 'howto' ? <Modal title={t('menu.howto')} onClose={close} className="modal-lg"><HowToPanel /></Modal>
           : panel === 'settings' ? (

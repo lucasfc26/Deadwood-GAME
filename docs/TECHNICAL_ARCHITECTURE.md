@@ -30,6 +30,8 @@ longe chega como silhueta com um identificador opaco.
 A cidade nasce de `townSeed`, que é pública: cliente e servidor geram o mesmo mapa, que nunca trafega. Papéis, eventos e
 demais sorteios usam `secretSeed`, que só é publicada no fim da partida, para auditoria.
 
+O tamanho da cidade viaja como sufixo da seed (`.small`, `.large`), então quem tem a seed tem a cidade certa, inclusive no replay.
+
 ### 4. Colisão compartilhada, autoridade única
 `World.move` é o mesmo código na simulação e na predição do cliente. Isso não duplica regra: o cliente antecipa o próprio
 movimento e se corrige pelo servidor.

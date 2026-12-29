@@ -7,6 +7,7 @@ cidade, de dia e de noite; por isso, não basta mentir sobre quem você é: é p
 
 - **Cidade procedural.** Ruas, prédios, interiores e nomes nascem de uma seed e mudam a cada partida.
 - **23 funções** em três facções, com rastros, testemunhas, provas falsificáveis e álibis.
+- **Dois modos de tiroteio:** Bang Bang, solo ou em times, e Rescue, xerifes contra bandidos.
 - **Jornal do amanhecer** que conta a noite pela metade.
 - **A Verdade:** o replay final mostra no mapa por onde cada um andou e quem mentiu.
 - **Nenhum arquivo de arte ou som:** personagens, prédios, música e efeitos são gerados por código.

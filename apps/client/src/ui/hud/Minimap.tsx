@@ -11,7 +11,13 @@ import { drawLabel, drawToken, fitTown, project, sizeCanvas } from './mapDraw';
 
 const RADIUS_TILES = 15;
 
-const errandAt = () => useMatch.getState().self?.objectives.find((o) => o.kind === 'errand' && !o.done && o.at)?.at ?? null;
+/** The errand's place; in a rescue, which has two, the closest. */
+const errandAt = (you?: { x: number; y: number }) => {
+  const s = useMatch.getState();
+  const places = (s.self?.objectives ?? []).flatMap((o) => (o.kind === 'errand' && !o.done && o.at ? [o.at] : []));
+  if (s.shootout && you) places.sort((a, b) => Math.hypot(a.x - you.x, a.y - you.y) - Math.hypot(b.x - you.x, b.y - you.y));
+  return places[0] ?? null;
+};
 
 /** Yellow pin with a dark rim, or an arrow when the place lies beyond the edge. */
 function drawErrand(g: CanvasRenderingContext2D, x: number, y: number, r: number, turn: number | null): void {
@@ -64,7 +70,7 @@ function paintMinimap(el: HTMLCanvasElement, town: TownView, data: MinimapData):
     const seat = seatOf(players, o.id, safe);
     drawToken(g, p.x, p.y, 7.5, seat?.color ?? '#cbb48a', seat?.index ?? 0);
   }
-  const goal = errandAt();
+  const goal = errandAt(data.you);
   if (goal) {
     const home = town.map.buildings.find((b) => b.id === goal.buildingId)?.rect;
     if (home) {
@@ -157,7 +163,7 @@ export function MapPanel({ onClose }: { onClose: () => void }) {
         g.beginPath(); g.moveTo(c.x, c.y); g.arc(c.x, c.y - 13, 7, Math.PI * 0.8, Math.PI * 2.2); g.closePath();
         g.fillStyle = '#8d3832'; g.fill(); g.strokeStyle = '#fff4d6'; g.lineWidth = 1.5; g.stroke();
       }
-      const goal = errandAt();
+      const goal = errandAt(game.minimap.value?.you);
       if (goal) {
         const home = town.map.buildings.find((b) => b.id === goal.buildingId)?.rect;
         if (home) {

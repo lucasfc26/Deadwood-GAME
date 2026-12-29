@@ -1,5 +1,5 @@
 import { createWorld, generateTown } from '@deadwood/game-core';
-import type { GameStart, PhaseInfo, PublicPlayer, SelfState, Snapshot, TrialState, WorldCue } from '@deadwood/protocol';
+import type { GameStart, PhaseInfo, PublicPlayer, SelfState, ShootoutState, Snapshot, TrialState, WorldCue } from '@deadwood/protocol';
 import type { TownMap } from '@deadwood/shared';
 import type { ArtBaker, AudioDirector, GameView, GameViewHooks, TownArt } from '../contracts';
 import { AtlasTextures } from './gfx/sprite';
@@ -67,8 +67,10 @@ export class DeadwoodView implements GameView {
       this.wardrobe = new Wardrobe(stage.game, this.deps.art, breathe);
       this.controls = new Controls(stage.game.canvas, {
         interact: () => this.session?.interactKey(),
-        cancel: () => { if (this.targeting) this.setTargeting(null); },
+        cancel: () => { if (this.targeting) this.setTargeting(null); this.session?.lowerGun(); },
         click: (x, y, button) => this.session?.click(x, y, button),
+        letGo: () => this.session?.letGo(),
+        reload: () => this.session?.reload(),
         wheel: (dy) => this.session?.wheel(dy),
         released: () => this.session?.releaseInput(),
       });
@@ -111,7 +113,7 @@ export class DeadwoodView implements GameView {
       this.town = town;
     }
     const began = performance.now();
-    await wardrobe.load(data.players.map((p) => p.appearance), alive, (f) => progress(0.72 + 0.26 * f));
+    await wardrobe.load([...data.players, ...(data.shootout?.hostages ?? [])].map((p) => p.appearance), alive, (f) => progress(0.72 + 0.26 * f));
     this.timings.characters = performance.now() - began;
     if (!alive()) return;
 
@@ -181,6 +183,10 @@ export class DeadwoodView implements GameView {
   setTrial(t: TrialState | null): void {
     if (this.data) this.data = { ...this.data, trial: t };
     this.session?.setTrial(t);
+  }
+  setShootout(state: ShootoutState): void {
+    if (this.data?.shootout) this.data = { ...this.data, shootout: { ...this.data.shootout, state } };
+    this.session?.setShootout(state);
   }
   cue(c: WorldCue): void {
     this.session?.cue(c);

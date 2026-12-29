@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { CosmeticDef } from '@deadwood/game-data';
-import type { Appearance } from '@deadwood/shared';
+import { isShootout, type Appearance } from '@deadwood/shared';
 import {
   countByType, type AchievementProgress, type AuditRow, type ChallengeProgress, type Delivery, type Evolve, type FinishedMatch,
   type HistoryEntry, type MatchDetail, type MatchSummary, type NewUser, type PurchaseResult, type RoleStats, type Store, type UserRecord,
@@ -90,6 +90,8 @@ export class MemoryStore implements Store {
   private statsOf(userId: string): RoleStats[] {
     const stats = new Map<string, RoleStats>();
     for (const match of this.saved.values()) {
+      // Nobody is dealt a role in a shootout.
+      if (isShootout(match.mode)) continue;
       const player = match.players.find((p) => p.userId === userId);
       if (!player) continue;
       const row = stats.get(player.role) ?? { role: player.role, matches: 0, wins: 0, daysSurvived: 0 };
@@ -112,7 +114,7 @@ export class MemoryStore implements Store {
       const player = match.players.find((p) => p.userId === userId);
       if (!player) continue;
       rows.push({
-        matchId: match.id, playedAt: match.endedAt, role: player.role, won: player.won, survived: player.survived,
+        mode: match.mode, matchId: match.id, playedAt: match.endedAt, role: player.role, won: player.won, survived: player.survived,
         players: match.players.length, townName: match.townName,
       });
       if (rows.length === limit) break;

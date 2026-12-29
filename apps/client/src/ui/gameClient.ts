@@ -1,4 +1,4 @@
-import type { ChatChannel, GameStart, PhaseInfo, ServerEvent, ServerEvents, Snapshot } from '@deadwood/protocol';
+import type { ChatChannel, GameStart, GunState, PhaseInfo, ServerEvent, ServerEvents, Snapshot } from '@deadwood/protocol';
 import type { Facing, Msg, TownMap } from '@deadwood/shared';
 import type { ArtBaker, AudioDirector, CreateGameView, GameView, GuideMark, MusicMood, TownArt } from '../contracts';
 import { t } from '../i18n';
@@ -27,6 +27,9 @@ interface Deps {
 const PRACTICE_BOTS = 5;
 const INDOOR_KINDS = new Set(['saloon', 'sheriff_office', 'bank', 'hotel', 'clinic', 'church', 'warehouse', 'blacksmith', 'residence']);
 
+const sameGun = (a: GunState, b: GunState | null): boolean =>
+  b !== null && a.ammo === b.ammo && a.nextShotAt === b.nextShotAt && a.reloadUntil === b.reloadUntil && a.shieldUntil === b.shieldUntil && a.downUntil === b.downUntil;
+
 export function moodFor(phase: PhaseInfo['phase'], winners?: readonly string[]): MusicMood {
   switch (phase) {
     case 'LOBBY': return 'lobby';
@@ -46,6 +49,8 @@ export class GameClient {
   /** End of the current busy action, in server time. Drives the progress ring without a React render. */
   readonly busyUntil = new Signal(0);
   readonly minimap = new Signal<MinimapData | null>(null);
+  /** Ammunition and clocks of your gun, in shootouts. */
+  readonly gun = new Signal<GunState | null>(null);
   /** Position of the prompt and of the errand arrow, on every frame. */
   readonly hoverAt = new Signal({ x: 0, y: 0 });
   readonly guide = new Signal<GuideMark | null>(null);
@@ -112,7 +117,7 @@ export class GameClient {
     });
     on('game:players', (p) => { match().setPlayers(p); this.view?.setPlayers(p); });
     on('game:self', (self) => {
-      if (match().self?.alive && !self.alive) audio.play('death');
+      if (match().self?.alive && !self.alive && !match().shootout) audio.play('death');
       match().setSelf(self);
       this.view?.setSelf(self);
     });
@@ -120,6 +125,7 @@ export class GameClient {
       serverClock.observe(s.t);
       this.lastSnapshot = s;
       if (this.viewReady) this.view?.applySnapshot(s);
+      if (s.gun && !sameGun(s.gun, this.gun.value)) this.gun.set(s.gun);
       if (s.you.busyUntil !== this.busyUntil.value) this.busyUntil.set(s.you.busyUntil);
     });
     on('game:notification', (n) => {
@@ -127,6 +133,11 @@ export class GameClient {
       audio.play(n.private ? 'private_info' : 'notify');
     });
     on('game:cue', (c) => this.view?.cue(c));
+    on('shootout:state', (s) => { match().setShootout(s); this.view?.setShootout(s); });
+    on('shootout:fall', (f) => {
+      match().addFall({ ...f, at: Date.now() });
+      if (f.target === match().you) audio.play('death');
+    });
     on('evidence:found', (e) => { match().addEvidence(e); audio.play('evidence'); });
     on('evidence:lost', ({ id }) => match().removeEvidence(id));
     on('trial:state', (trial) => {
@@ -212,6 +223,8 @@ export class GameClient {
         art, audio: this.deps.audio, t: (key) => t(key),
         hooks: {
           sendMove: (input) => this.deps.socket.move(input),
+          sendAim: (input) => this.deps.socket.aim(input),
+          reload: () => { void this.command('gun:reload', {}, { quiet: true }); },
           interact: (cmd) => { void this.command('player:interact', cmd); },
           useAbility: (cmd) => { this.setTargeting(null); void this.command('ability:use', cmd); },
           onHover: (h) => useMatch.getState().setHover(h),
@@ -248,7 +261,7 @@ export class GameClient {
     // Things may have moved on between game:start and the renderer being ready.
     const s = useMatch.getState();
     await view.start({
-      ...start, players: s.players, phase: s.phase ?? start.phase, self: s.self ?? start.self, evidence: s.evidence, chat: s.chat, trial: s.trial,
+      ...start, players: s.players, phase: s.phase ?? start.phase, self: s.self ?? start.self, evidence: s.evidence, chat: s.chat, trial: s.trial, ...(s.shootout ? { shootout: s.shootout } : {}),
     });
     if (this.view !== view || this.start !== start) return;
     this.viewReady = true;
@@ -262,6 +275,7 @@ export class GameClient {
     if (now.self) view.setSelf(now.self);
     view.setPlayers(now.players);
     view.setTrial(now.trial);
+    if (now.shootout) view.setShootout(now.shootout.state);
     if (this.lastSnapshot) view.applySnapshot(this.lastSnapshot);
   }
 
@@ -270,6 +284,7 @@ export class GameClient {
     this.start = null;
     this.lastSnapshot = null;
     this.busyUntil.set(0);
+    this.gun.set(null);
     useMatch.getState().reset();
     useUi.setState({ panel: null, truth: false });
   }

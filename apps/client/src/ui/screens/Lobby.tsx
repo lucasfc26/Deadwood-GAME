@@ -1,11 +1,12 @@
 import type { RoomMember, RoomState } from '@deadwood/protocol';
 import { COSMETICS_BY_ID } from '@deadwood/game-data';
-import { SIM } from '@deadwood/shared';
+import { isShootout, minPlayersOf, teamsOf, townSizeFor } from '@deadwood/shared';
 import { useEffect, useState } from 'react';
 import { t } from '../../i18n';
 import { canStart, useRoom, useSession, useUi } from '../../state';
 import { inviteLink } from '../account';
 import { Button, Confirm, Icon, IconButton, Portrait, useBusy, useEscape } from '../kit';
+import { teamName } from '../hud/Shootout';
 import { ChatInput, ChatLog } from '../kit/ChatLog';
 import { useServices } from '../services';
 import { Backdrop } from './Backdrop';
@@ -27,7 +28,10 @@ async function copy(text: string, doneKey: string) {
 
 type Ask = { kind: 'kick' | 'transfer'; member: RoomMember } | { kind: 'leave' | 'close' } | null;
 
-function Poster({ member, mine, host, index, onAsk }: { member: RoomMember; mine: boolean; host: boolean; index: number; onAsk: (a: Ask) => void }) {
+function Poster({ member, mine, host, index, room, onAsk }: { member: RoomMember; mine: boolean; host: boolean; index: number; room: RoomState; onAsk: (a: Ask) => void }) {
+  const { game } = useServices();
+  const { mode, shootout } = room.settings;
+  const teams = isShootout(mode) ? teamsOf(mode, shootout) : 0;
   const horse = COSMETICS_BY_ID.get(wornId(member.appearance, 'horse'));
   return (
     <li className={`poster ${member.ready || member.isHost ? 'is-ready' : ''} ${member.connected ? '' : 'is-off'} ${mine ? 'is-mine' : ''}`} style={{ '--tilt': `${((index * 37) % 5) - 2}deg` } as React.CSSProperties}>
@@ -35,6 +39,15 @@ function Poster({ member, mine, host, index, onAsk }: { member: RoomMember; mine
       <span className="poster-figure"><Portrait appearance={member.appearance} size={320} full /><EffectLayer effect={wornId(member.appearance, 'effect')} />{horse && horse.colors.length ? <HorseTag def={horse} /> : null}</span>
       <span className="poster-name">{member.name}</span>
       <span className="poster-sub">{member.isBot ? t('lobby.botSub') : t('profile.level', { n: member.level })}</span>
+      {teams > 0 ? (
+        <select
+          className="poster-team" aria-label={t('lobby.teamOf', { name: member.name })} value={member.team ?? ''} disabled={room.status !== 'lobby' || !(mine || host)}
+          onChange={(e) => void game.command('room:team', { playerId: member.id, team: e.target.value === '' ? null : Number(e.target.value) })}
+        >
+          <option value="">{t('lobby.teamAuto')}</option>
+          {Array.from({ length: teams }, (_, i) => <option key={i} value={i}>{teamName(mode, i)}</option>)}
+        </select>
+      ) : null}
       {member.isBot ? <span className="poster-stamp bot">{t('lobby.bot')}</span> : !member.connected ? <span className="poster-stamp off">{t('lobby.offline')}</span> : member.isHost ? <span className="poster-stamp host"><Icon name="crown" />{t('lobby.host')}</span> : member.ready ? <span className="poster-stamp ready">{t('lobby.ready')}</span> : null}
       {host && !mine ? (
         <span className="poster-tools">
@@ -53,7 +66,7 @@ function Rules({ room, onOpen }: { room: RoomState; onOpen: () => void }) {
     <button type="button" className="rules-card" onClick={onOpen}>
       <Icon name={MODE_ICON[s.mode]} size="2rem" />
       <span><b>{t(`mode.${s.mode}`)}</b>
-        <small>{t('lobby.rules', { day: formatSeconds(s.durations.day), night: formatSeconds(s.durations.night), vote: t(s.voting.open ? 'lobby.voteOpen' : 'lobby.voteSecret') })}</small></span>
+        <small>{isShootout(s.mode) ? t('lobby.duelRules', { sides: s.mode === 'rescue' ? t('set.duel.two') : s.shootout.teams === 0 ? t('set.duel.solo') : t('set.duel.nTeams', { n: s.shootout.teams }), lives: s.shootout.lives, magazine: s.shootout.magazine, minutes: s.shootout.minutes }) : t('lobby.rules', { day: formatSeconds(s.durations.day), night: formatSeconds(s.durations.night), vote: t(s.voting.open ? 'lobby.voteOpen' : 'lobby.voteSecret') })}{' · '}{t('lobby.map', { size: t(`set.map.${townSizeFor(s.map, Math.max(minPlayersOf(s.mode), room.members.length))}`) })}</small></span>
       <span className="rules-more">{t(editable ? 'lobby.editRules' : 'lobby.seeRules')}<Icon name="right" /></span>
     </button>
   );
@@ -76,7 +89,7 @@ export function LobbyScreen() {
   if (!room || !me) return <Backdrop />;
   const self = room.members.find((m) => m.id === me.id);
   const host = room.hostId === me.id;
-  const check = canStart(room, SIM.MIN_PLAYERS);
+  const check = canStart(room, minPlayersOf(room.settings.mode));
   const empty = Math.max(0, room.settings.maxPlayers - room.members.length);
   const mayAdd = host && room.status === 'lobby' && empty > 0;
   const addBots = (count: number) => void add(() => game.command('room:add_bots', { count }));
@@ -94,7 +107,7 @@ export function LobbyScreen() {
             <span className="board-count"><Icon name="users" />{t('rooms.count', { n: room.members.length, max: room.settings.maxPlayers })}</span>
           </header>
           <ul className={`posters n-${room.settings.maxPlayers > 8 ? 'many' : 'few'}`}>
-            {room.members.map((m, i) => <Poster key={m.id} member={m} mine={m.id === me.id} host={host && room.status === 'lobby'} index={i} onAsk={askFor} />)}
+            {room.members.map((m, i) => <Poster key={m.id} member={m} mine={m.id === me.id} host={host && room.status === 'lobby'} index={i} room={room} onAsk={askFor} />)}
             {Array.from({ length: empty }, (_, i) => (
               <li key={`e${i}`} className="poster poster-empty"><span className="poster-nail" aria-hidden /><Icon name="hat" />
                 {mayAdd ? <Button variant="dark" size="sm" disabled={!online || adding} onClick={() => addBots(1)}>{t('lobby.addBot')}</Button> : <small>{t('lobby.emptySeat')}</small>}

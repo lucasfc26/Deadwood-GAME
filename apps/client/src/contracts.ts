@@ -10,7 +10,7 @@
  *   ui/     React screens and HUD
  */
 import type {
-  AbilityCmd, GameStart, InteractCmd, MoveInput, PhaseInfo, PublicPlayer, SelfState, Snapshot, TrialState, WorldCue,
+  AbilityCmd, AimInput, GameStart, InteractCmd, MoveInput, PhaseInfo, PublicPlayer, SelfState, ShootoutState, Snapshot, TrialState, WorldCue,
 } from '@deadwood/protocol';
 import type { AnimId, Appearance, Facing, Level, TownMap } from '@deadwood/shared';
 
@@ -143,6 +143,9 @@ export interface GuideMark {
 }
 export interface GameViewHooks {
   sendMove(input: MoveInput): void;
+  /** Shootouts only. */
+  sendAim(input: AimInput): void;
+  reload(): void;
   interact(cmd: Omit<InteractCmd, 'nonce'>): void;
   useAbility(cmd: Omit<AbilityCmd, 'nonce'>): void;
   onHover(target: HoverTarget | null): void;
@@ -165,6 +168,7 @@ export interface GameView {
   setPlayers(players: PublicPlayer[]): void;
   setSelf(self: SelfState): void;
   setTrial(t: TrialState | null): void;
+  setShootout(s: ShootoutState): void;
   cue(c: WorldCue): void;
   /** While targeting, eligible things are highlighted and a click resolves the ability. null = cancel. */
   setTargeting(t: { abilityId: string; target: 'player' | 'body' | 'place'; range: number | null } | null): void;

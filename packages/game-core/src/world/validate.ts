@@ -2,8 +2,9 @@
  * Proof that a town is playable, run on the real collision world with a real player circle. The generator re-rolls a
  * layout that fails; tests assert that the final result always passes.
  */
-import { INTERACT_KINDS, type Interactable, type InteractKind, type TownMap, type Vec2, type WorldPos } from '@deadwood/shared';
+import { INTERACT_KINDS, sizeOfSeed, type Interactable, type InteractKind, type TownMap, type Vec2, type WorldPos } from '@deadwood/shared';
 import { MIN_CELL_SPOTS, SEATS } from './court.js';
+import { HOMES } from './plan.js';
 import { compileWorld, type CompiledWorld } from './create-world.js';
 
 const CLOSED = () => false;
@@ -41,7 +42,8 @@ export function validateTown(map: TownMap, world: CompiledWorld = compileWorld(m
 
   for (const kind of REQUIRED) need(map.buildings.filter((b) => b.kind === kind).length === 1, `expected exactly one ${kind}`);
   const homes = map.buildings.filter((b) => b.kind === 'residence').length;
-  need(homes >= 3 && homes <= 5, `${homes} residences`);
+  const [fewest, most] = HOMES[sizeOfSeed(map.seed)];
+  need(homes >= fewest && homes <= most, `${homes} residences`);
   map.buildings.forEach((a, i) => {
     for (const b of map.buildings.slice(i + 1)) {
       const apart = a.rect.x + a.rect.w <= b.rect.x || b.rect.x + b.rect.w <= a.rect.x || a.rect.y + a.rect.h <= b.rect.y || b.rect.y + b.rect.h <= a.rect.y;

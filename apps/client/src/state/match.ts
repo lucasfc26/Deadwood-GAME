@@ -1,7 +1,7 @@
 import type {
-  ChatChannel, ChatMessage, DawnReport, GameResult, GameStart, Notification, PhaseInfo, PublicPlayer, SelfState, TrialState,
+  ChatChannel, ChatMessage, DawnReport, GameResult, GameStart, Notification, PhaseInfo, PublicPlayer, SelfState, ShootoutStart, ShootoutState, TrialState,
 } from '@deadwood/protocol';
-import type { EvidenceView, MatchSettings } from '@deadwood/shared';
+import { isShootout, type EvidenceView, type MatchSettings } from '@deadwood/shared';
 import { create } from 'zustand';
 import type { HoverTarget } from '../contracts';
 import { appendChat } from './room';
@@ -18,6 +18,15 @@ export interface Targeting {
   range: number | null;
 }
 export interface Toast extends Notification {
+  at: number;
+}
+
+/** Somebody fell in a shootout. */
+export interface Fall {
+  id: number;
+  by: string | null;
+  target: string;
+  livesLeft: number;
   at: number;
 }
 
@@ -46,6 +55,9 @@ export interface MatchStore {
   /** The role card is shown once per match. */
   revealSeen: boolean;
   loading: number | null;
+  /** Shootouts only. */
+  shootout: ShootoutStart | null;
+  falls: Fall[];
 
   start(data: GameStart): void;
   reset(): void;
@@ -67,12 +79,14 @@ export interface MatchStore {
   setTargeting(targeting: Targeting | null): void;
   setRevealSeen(): void;
   setLoading(loading: number | null): void;
+  setShootout(state: ShootoutState): void;
+  addFall(fall: Omit<Fall, 'id'>): void;
 }
 
 const EMPTY = {
   matchId: null, townSeed: null, settings: null, you: null, players: [], phase: null, self: null, evidence: [],
   freshEvidence: new Set<string>(), chat: [], unread: 0, trial: null, dawn: null, dawnOpen: false, log: [], result: null,
-  place: null, hover: null, targeting: null, revealSeen: false, loading: null,
+  place: null, hover: null, targeting: null, revealSeen: false, loading: null, shootout: null, falls: [],
 } satisfies Partial<MatchStore>;
 
 const sameHover = (a: HoverTarget | null, b: HoverTarget | null) =>
@@ -85,9 +99,9 @@ export const useMatch = create<MatchStore>()((set) => ({
     return {
       ...(again ? {} : EMPTY),
       matchId: d.matchId, townSeed: d.townSeed, settings: d.settings, you: d.you, players: d.players, phase: d.phase,
-      self: d.self, evidence: d.evidence, chat: d.chat, trial: d.trial,
+      self: d.self, evidence: d.evidence, chat: d.chat, trial: d.trial, shootout: d.shootout ?? null,
       // Someone who reloads in the middle of the night already knows who they are.
-      revealSeen: again ? s.revealSeen : d.phase.phase !== 'PREPARATION',
+      revealSeen: d.shootout ? true : again ? s.revealSeen : d.phase.phase !== 'PREPARATION',
       targeting: null, hover: null,
     };
   }),
@@ -121,6 +135,8 @@ export const useMatch = create<MatchStore>()((set) => ({
   setTargeting: (targeting) => set({ targeting }),
   setRevealSeen: () => set({ revealSeen: true }),
   setLoading: (loading) => set({ loading }),
+  setShootout: (state) => set((s) => (s.shootout ? { shootout: { ...s.shootout, state } } : s)),
+  addFall: (fall) => set((s) => ({ falls: [...s.falls, { ...fall, id: (s.falls.at(-1)?.id ?? 0) + 1 }].slice(-20) })),
 }));
 
 /** Channels the player can write to right now. The first one is the natural default. */
@@ -131,6 +147,7 @@ export function usableChannels(s: Pick<MatchStore, 'phase' | 'self' | 'trial' | 
   const out: ChatChannel[] = [];
   if (s.trial || s.phase.phase === 'DISCUSSION' || s.phase.phase === 'VOTING') out.push('trial');
   else out.push('near');
+  if (s.settings && isShootout(s.settings.mode)) return s.self.allies.length > 0 ? ['gang', 'near'] : ['near'];
   if (s.self.faction === 'GANG' && s.self.allies.length > 0) out.push('gang');
   return out;
 }

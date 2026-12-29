@@ -1,21 +1,18 @@
 import { useState } from 'react';
-import { formatNumber, t, tm } from '../../i18n';
+import { t, tm } from '../../i18n';
 import { useMatch, useRoom, useUi } from '../../state';
 import { factionClass, FACTION_ICON, useSeats } from '../colors';
 import { roleDef, roleIcon } from '../content';
-import { Brand, Button, Icon, Portrait, useBusy, useCountUp } from '../kit';
+import { Brand, Button, Icon, Portrait, useBusy } from '../kit';
 import { useServices } from '../services';
 import { wornId } from '../wardrobe';
 import { TruthScreen } from '../truth/TruthScreen';
 import { Backdrop } from './Backdrop';
+import { DuelResult } from './DuelResult';
 import { VictoryLayer } from './Flourish';
+import { Total } from './Total';
 import '../styles/hud.css';
 import '../styles/drama.css';
-
-function Total({ icon, value, label }: { icon: string; value: number; label: string }) {
-  const n = useCountUp(value);
-  return <span className="total"><Icon name={icon} /><b>+{formatNumber(n)}</b><small>{label}</small></span>;
-}
 
 export default function ResultScreen() {
   const { game } = useServices();
@@ -28,6 +25,7 @@ export default function ResultScreen() {
   const [busy, run] = useBusy();
   const [open, setOpen] = useState<string | null>(null);
   if (!result) return <Backdrop />;
+  if (result.shootout) return <DuelResult result={result} duel={result.shootout} />;
   if (truth) return <TruthScreen result={result} onClose={() => setTruth(false)} />;
   const mine = result.players.find((p) => p.id === you);
   const host = room?.hostId === you;

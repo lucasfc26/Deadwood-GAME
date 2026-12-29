@@ -117,6 +117,21 @@ Pontos em aberto:
 - **Coveiro Clandestino** vence menos que os outros neutros nas mesas de seis a oito (24% a 30%, amostras de 20 a 49
   partidas). Condenados não deixam corpo, o que lhe tira alvos.
 
+### Tiroteios
+
+Bots contra bots no Rescue, em 29/12/2026, 100 partidas por linha (margem de cerca de 10 pontos), com 9 segundos para soltar um refém. Onde
+há dois valores, a medição foi repetida com outras seeds:
+
+| Jogadores | Xerifes, cidade média (padrão) | Xerifes, cidade automática |
+|---|---|---|
+| 4 | 58% e 49% | 73% (pequena) |
+| 6 | 51% | 56% (média) |
+| 8 | 51% | 52% (média) |
+| 12 | 43% e 56% | 53% (grande) |
+
+Com 5 segundos para soltar, os xerifes venciam de 65% a 83%. Na cidade pequena com 4 jogadores a delegacia fica perto demais; por isso o
+padrão do Rescue é a cidade média.
+
 ### Repetir a medição
 
 ```

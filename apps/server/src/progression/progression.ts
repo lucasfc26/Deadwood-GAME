@@ -1,7 +1,7 @@
 import {
   ACHIEVEMENTS, DAILY_CHALLENGES, levelForXp, metricsOf, xpForLevel, type ChallengeDef, type Metric,
 } from '@deadwood/game-data';
-import { Rng } from '@deadwood/shared';
+import { Rng, isShootout } from '@deadwood/shared';
 import type { Evolve, FinishedMatch, FinishedPlayer, ProgressState } from '../persistence/store.js';
 
 const CHALLENGES_PER_DAY = 3;
@@ -27,10 +27,13 @@ export const evolve: Evolve = (state: ProgressState, match: FinishedMatch, playe
   next.xp += player.xp;
   next.dollars += player.dollars;
 
-  const deltas = metricsOf({ ...player, rewards: { dollars: player.dollars, breakdown: player.breakdown } }, match.players.length);
+  const all = metricsOf({ ...player, rewards: { dollars: player.dollars, breakdown: player.breakdown } }, match.players.length);
+  // Achievements and challenges are about the story: shootouts are quicker, and only count for experience and dollars.
+  const shootout = isShootout(match.mode);
+  const deltas: Partial<Record<Metric, number>> = shootout ? { dollars: all.dollars ?? 0 } : all;
   const absolute: Partial<Record<Metric, number>> = {
     level: levelForXp(next.xp),
-    distinct_roles: new Set([...state.rolesPlayed, player.role]).size,
+    distinct_roles: new Set(shootout ? state.rolesPlayed : [...state.rolesPlayed, player.role]).size,
   };
 
   for (const def of ACHIEVEMENTS) {

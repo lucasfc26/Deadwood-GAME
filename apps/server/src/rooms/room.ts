@@ -15,6 +15,8 @@ export interface Member {
   platformId: string | null;
   /** Played by this server: always ready and present, and no reason to keep a room open. */
   isBot: boolean;
+  /** Side asked for in the shootout modes. */
+  team: number | null;
 }
 
 export interface Room {
@@ -45,8 +47,8 @@ export function roomState(room: Room): RoomState {
   return {
     id: room.id, code: room.code, name: room.name, isPublic: room.isPublic, hasPassword: room.passwordHash !== null,
     hostId: room.hostId, settings: room.settings, status: room.status, createdAt: room.createdAt,
-    members: [...room.members.values()].map(({ id, name, level, appearance, ready, connected, isBot }): RoomMember => (
-      { id, name, level, appearance, ready, connected, isHost: id === room.hostId, isBot })),
+    members: [...room.members.values()].map(({ id, name, level, appearance, ready, connected, isBot, team }): RoomMember => (
+      { id, name, level, appearance, ready, connected, isHost: id === room.hostId, isBot, team })),
   };
 }
 

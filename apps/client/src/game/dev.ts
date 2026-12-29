@@ -42,6 +42,8 @@ const view = new DeadwoodView(el('game'), {
   art, audio, t: (k) => k,
   hooks: {
     sendMove: (i) => server.up.send(performance.now(), i),
+    sendAim: () => undefined,
+    reload: () => undefined,
     interact: (c) => { seen.interactions.push(c.targetId); server.interact(c); },
     useAbility: (c) => { seen.abilities.push(JSON.stringify(c.target)); view.setTargeting(null); },
     onHover: (h) => {

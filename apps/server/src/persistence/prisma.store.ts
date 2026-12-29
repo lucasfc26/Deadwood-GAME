@@ -1,5 +1,5 @@
 import type { CosmeticDef } from '@deadwood/game-data';
-import type { Appearance, RoleId } from '@deadwood/shared';
+import { isShootout, type Appearance, type GameMode, type RoleId } from '@deadwood/shared';
 import { Prisma, PrismaClient } from '@prisma/client';
 import {
   countByType, type AchievementProgress, type AuditRow, type ChallengeProgress, type Delivery, type Evolve, type FinishedMatch,
@@ -169,10 +169,11 @@ export class PrismaStore implements Store {
       take: limit,
       select: {
         won: true, survived: true, role: { select: { roleId: true } },
-        match: { select: { id: true, endedAt: true, townName: true, _count: { select: { players: true } } } },
+        match: { select: { id: true, mode: true, endedAt: true, townName: true, _count: { select: { players: true } } } },
       },
     });
     return rows.map((r) => ({
+      mode: r.match.mode as GameMode,
       matchId: r.match.id, playedAt: r.match.endedAt, role: r.role?.roleId as RoleId, won: r.won, survived: r.survived,
       players: r.match._count.players, townName: r.match.townName,
     }));
@@ -255,7 +256,8 @@ export class PrismaStore implements Store {
         if (old && old.progress === c.progress && old.done === c.done) continue;
         progress.challenges.push({ userId, period: c.period, challengeId: c.id, progress: c.progress, done: c.done });
       }
-      progress.statistics.push({
+      // Nobody is dealt a role in a shootout.
+      if (!isShootout(match.mode)) progress.statistics.push({
         userId, roleId: player.role, matches: 1, wins: player.won ? 1 : 0, survived: player.survived ? 1 : 0, daysSurvived: player.days,
       });
     }

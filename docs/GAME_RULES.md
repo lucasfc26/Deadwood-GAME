@@ -27,6 +27,31 @@ O bando sempre tem pelo menos um ofício capaz de matar. Com menos de três fora
 - **Caçada:** noites mais longas, duas acusações por pessoa, mais eventos de recompensa e só ofícios de perseguição e investigação.
 - **Caos:** mais neutros, um evento por oportunidade, votação obrigatória por maioria simples, desempate em segundo turno, e
   o ofício de quem morre fora do julgamento não é revelado.
+- **Bang Bang e Rescue:** tiroteios, sem segredos nem votação. Ver "Tiroteios".
+
+### Montar a partida à mão
+
+- **Tamanho da cidade:** pequena, média, grande ou automática (até 5 jogadores, pequena; de 6 a 9, média; 10 ou mais, grande). Vale para todos
+  os modos. O padrão é média, e automática no Bang Bang.
+- **Times:** com a divisão automática desligada, o anfitrião escolhe quantos são do Bando e quantos são neutros. A Cidade é o resto da
+  mesa, então ninguém precisa refazer a conta quando alguém entra ou sai.
+- **Classes:** cada ofício pode ficar fora, entrar no sorteio ou ser garantido, com a quantidade. Ofícios únicos só podem aparecer uma vez.
+- A tela diz o que impede a partida (por exemplo, mais ofícios garantidos do que lugares, ou um Bando sem ninguém que mate).
+
+## Tiroteios
+
+- **Bang Bang:** de 2 a 12 jogadores, cada um por si ou em 2 a 6 times. Vence quem sobrar; no fim do tempo, quem tiver mais vidas.
+- **Rescue:** xerifes contra bandidos. Dois reféns ficam em casas diferentes; os xerifes vencem ao levar um deles à delegacia, e os
+  bandidos vencem se o tempo acabar. Derrubar todo o outro time também vence.
+- **Mira:** o mouse aponta e as teclas andam. Segurar o botão estreita o funil durante 1,3 s, até um mínimo que nunca é zero. Um
+  clique rápido atira com o funil aberto. O tiro sai em um ponto sorteado dentro do funil.
+- **Arma:** 1 segundo entre tiros, 4 segundos para recarregar. Vidas, balas por pente e duração são escolhidas na sala.
+- **Volta:** quem ainda tem vidas volta em 3 segundos (xerifes do Rescue, em 10), protegido por 2,5 s ou até atirar.
+- **Refém:** soltar leva 9 segundos parado; quem conduz anda mais devagar e não pula janela nem se esconde.
+- **Janelas:** dá para pular para dentro e para fora; do segundo andar, só para a rua.
+- **Esconderijos:** o adversário deixa de ver quem está dentro, mas as balas atravessam. Dura 15 segundos, e então a pessoa espirra e
+  sai; só pode se esconder de novo 6 segundos depois. Andar ou mirar também tira de lá.
+- **Sentar, beber e tocar o sino** também funcionam. Não dão vantagem.
 
 ## A rodada
 

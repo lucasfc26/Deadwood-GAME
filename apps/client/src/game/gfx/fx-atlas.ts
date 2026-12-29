@@ -5,7 +5,7 @@ export type FxFrame =
   | 'dot' | 'core' | 'puff0' | 'puff1' | 'puff2' | 'streak' | 'splash' | 'leaf' | 'grain' | 'shadow' | 'ring' | 'ringSoft' | 'dash' | 'marker' | 'step'
   | 'bird0' | 'bird1' | 'bird2' | 'weed' | 'spark' | 'flash' | 'note' | 'coin' | 'shard'
   | 'sole0' | 'sole1' | 'sole2' | 'sole3' | 'sole4' | 'sole5'
-  | 'wall' | 'sack' | 'letter' | 'crate' | 'bottle' | 'bundle' | 'flowers';
+  | 'wall' | 'sack' | 'letter' | 'crate' | 'bottle' | 'bundle' | 'flowers' | 'revolver';
 
 type Draw = (g: CanvasRenderingContext2D, w: number, h: number) => void;
 const SCALE = 2;
@@ -189,6 +189,7 @@ export function bakeFxAtlas(): BakedAtlas {
         g.stroke();
       }
     })],
+    ['revolver', 64, 40, item((g) => { shape(g, '#7a4a2a', 'M8 16 L20 15 L18 24 L12 37 L3 34 L8 24 Z'); shape(g, '#59606b', 'M10 9 H60 V15 H36 V21 H18 V16 H10 Z'); shape(g, '#8a929e', 'M20 8 H35 V19 H20 Z'); })],
     ['bundle', 104, 52, item((g) => { shape(g, '#7c6a58', 'M6 32 C10 12 30 10 52 12 C78 10 98 18 99 32 C99 44 82 47 52 46 C24 48 8 46 6 32 Z'); shape(g, '#a88f6c', 'M30 11 L37 11 L36 47 L29 47 Z M68 11 L75 12 L75 46 L68 47 Z'); })],
   ];
 

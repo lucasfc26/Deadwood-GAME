@@ -56,6 +56,8 @@ evento conhecido → limite de frequência → esquema Zod → `nonce` → handl
   mensagens recusadas (200 acima do tolerado) é desconectado.
 - Mensagens de até 16 KB. `player:move` tem `seq` crescente; os antigos são ignorados. Leva só a direção: a velocidade é uma só.
 - `PublicPlayer.cell` existe só em quem foi condenado e diz em que ponto da cela o personagem está.
+- `gun:aim { angle, state: aim|fire|rest, at }` também não leva `nonce` nem recebe `Ack`. O cliente diz só para onde aponta: o tempo de mira,
+  o espalhamento, o intervalo e o acerto são do servidor. `gun:reload` é um comando comum.
 - O chat perde caracteres de controle, invisíveis e de inversão de direção.
 
 ### Do servidor
@@ -66,12 +68,16 @@ evento conhecido → limite de frequência → esquema Zod → `nonce` → handl
 - Os demais são confiáveis e ordenados. Acima de 2 KB são comprimidos.
 - `game:start` e `game:result` são os únicos grandes.
 
+- Tiroteios: `shootout:state` (placar e reféns) e `shootout:fall` (quem derrubou quem). `Snapshot.gun` traz a arma do próprio jogador. Quem está
+  escondido não vai no quadro dos adversários.
+
 ### Salas
 
 - Código de 5 caracteres sem `0 O 1 I L`. Senha guardada com argon2id.
 - `room:create` e `room:join` devolvem `data: { code }`. Entrar em outra sala sai da atual.
+- `room:team { playerId, team }` escolhe o time nos tiroteios; o líder pode mudar o de qualquer um. `room:start` recusa um time vazio.
 - Só o líder: `settings`, `kick`, `transfer`, `start`, `close`, `rematch`. Expulsar só fora de partida; o expulso espera 2 min.
-- `room:start` exige 4 presentes, todos prontos (menos o líder) e `validateSettings` sem erros. Ausentes perdem a vaga.
+- `room:start` exige 4 presentes (2 nos tiroteios), todos prontos (menos o líder) e `validateSettings` sem erros. Ausentes perdem a vaga.
 - `room:add_bots { count }` (1 a 11): só o líder, só no lobby. `RoomMember.isBot` os identifica; rodam no servidor, sem conexão.
 - Liderança migra para o membro mais antigo conectado quando o líder sai ou fica 12 s sem conexão.
 - No lobby, 45 s sem conexão liberam a vaga. Durante a partida a vaga fica guardada; o motor aplica `rules.reconnectSeconds`.

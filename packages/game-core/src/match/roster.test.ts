@@ -52,13 +52,39 @@ describe('role distribution', () => {
   });
 });
 
+describe('roles chosen by hand', () => {
+  it('always deals what the host asked for, and draws the rest', () => {
+    const s = { ...defaultSettings('custom'), composition: { town: 5, gang: 2, neutral: 1 }, certainRoles: { gunslinger: 1, doctor: 1, sheriff: 1 } as const };
+    expect(validateSettings(s, 8)).toEqual([]);
+    const others = new Set<RoleId>();
+    for (let k = 0; k < 100; k++) {
+      const roles = [...assignRoles(s, ids(8), new Rng(`c${k}`)).values()];
+      for (const r of ['gunslinger', 'doctor', 'sheriff'] as const) expect(roles.filter((x) => x === r)).toHaveLength(1);
+      expect(roles.filter((r) => ROLES_BY_ID[r].faction === 'GANG')).toHaveLength(2);
+      expect(roles.filter((r) => ROLES_BY_ID[r].faction === 'NEUTRAL')).toHaveLength(1);
+      for (const r of roles) others.add(r);
+    }
+    expect(others.size).toBeGreaterThan(8);
+  });
+  it('lets the town absorb whoever joins or leaves', () => {
+    const s = { ...defaultSettings('custom'), composition: { town: 5, gang: 2, neutral: 1 } };
+    for (const n of [6, 8, 12]) {
+      const roles = [...assignRoles(s, ids(n), new Rng('j')).values()].map((r) => ROLES_BY_ID[r].faction);
+      expect(roles.filter((f) => f === 'TOWN')).toHaveLength(n - 3);
+    }
+  });
+});
+
 describe('settings validation', () => {
   it('accepts every preset for every size', () => {
     for (const mode of GAME_MODES) for (let n = 4; n <= 12; n++) expect(validateSettings(defaultSettings(mode), n)).toEqual([]);
   });
   it.each([
     ['settings.players', 3, {}],
-    ['settings.composition_total', 6, { composition: { town: 3, gang: 1, neutral: 1 } }],
+    ['settings.many_certain_GANG', 6, { composition: { town: 4, gang: 1, neutral: 1 }, certainRoles: { bandit: 1, forger: 1 } }],
+    ['settings.certain_disabled', 6, { enabledRoles: ROLES.map((r) => r.id).filter((r) => r !== 'doctor'), certainRoles: { doctor: 1 } }],
+    ['settings.no_killer', 6, { certainRoles: { forger: 1 } }],
+    ['settings.no_town', 4, { composition: { town: 1, gang: 1, neutral: 3 } }],
     ['settings.gang_parity', 6, { composition: { town: 2, gang: 3, neutral: 1 } }],
     ['settings.no_killer', 5, { enabledRoles: ['sheriff', 'doctor', 'detective', 'forger', 'survivor'] as RoleId[] }],
     ['settings.few_roles_NEUTRAL', 5, { enabledRoles: ['sheriff', 'doctor', 'detective', 'bandit', 'grave_robber'] as RoleId[] }],

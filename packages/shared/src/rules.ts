@@ -1,4 +1,6 @@
 import type { AnimId, FactionId, GameMode, Msg, RoleId, TownEventId } from './ids.js';
+import type { MapSize } from './town-size.js';
+import { isShootout, type ShootoutSettings } from './shootout.js';
 
 /** Simulation constants shared by the server simulation and client prediction. */
 export const SIM = {
@@ -14,8 +16,11 @@ export const SIM = {
   /** Between NIGHT_SIGHT and this, people are anonymous silhouettes. */
   NIGHT_SILHOUETTE: 11,
   MIN_PLAYERS: 4,
+  /** Two are enough for a duel. */
+  MIN_SHOOTERS: 2,
   MAX_PLAYERS: 12,
 } as const;
+export const minPlayersOf = (mode: GameMode): number => (isShootout(mode) ? SIM.MIN_SHOOTERS : SIM.MIN_PLAYERS);
 
 export type TargetKind = 'none' | 'player' | 'body' | 'evidence' | 'place' | 'player_text' | 'two_players';
 export type AbilityPhase = 'DAY' | 'NIGHT';
@@ -115,10 +120,15 @@ export interface MatchSettings {
     /** Hard stop: after this many rounds the leading condition decides. */
     maxRounds: number;
   };
-  /** null = use the default table for the player count. */
+  map: MapSize;
+  /** null = use the default table for the player count. Otherwise the gang and the neutrals are as given and the town is everybody else. */
   composition: Composition | null;
   enabledRoles: RoleId[];
+  /** Roles that are certain to be dealt, and how many of each. The remaining seats are drawn from the enabled ones. */
+  certainRoles: Partial<Record<RoleId, number>>;
   events: { enabled: TownEventId[]; frequency: number };
+  /** Only read by the shootout modes, which in turn ignore phases, votes, roles and events. */
+  shootout: ShootoutSettings;
 }
 
 export const EVIDENCE_TYPES = [

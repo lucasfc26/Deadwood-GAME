@@ -1,3 +1,4 @@
+import type Phaser from 'phaser';
 import type { WorldCue } from '@deadwood/protocol';
 import { STOREY, worldToScreen, type WorldPos } from '@deadwood/shared';
 import type { AudioDirector } from '../../contracts';
@@ -11,6 +12,15 @@ import type { Particles } from './particles';
 
 const rand = (a: number, b: number): number => a + Math.random() * (b - a);
 
+/** A bullet's path, for the blink of an eye. */
+interface Tracer {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  life: number;
+}
+
 interface Flash {
   x: number;
   y: number;
@@ -21,6 +31,7 @@ interface Flash {
 /** Sound and picture for what the server says the viewer perceived. */
 export class CueEffects {
   private readonly flashes: Flash[] = [];
+  private readonly tracers: Tracer[] = [];
 
   constructor(private readonly fx: Particles, private readonly mood: Mood, private readonly camera: CameraRig, private readonly labels: Labels, private readonly audio: AudioDirector) {}
 
@@ -55,6 +66,12 @@ export class CueEffects {
         this.flashes.push({ x: p.sx, y: p.sy - 60, life: 1, size: 420 });
         this.fx.spawn({ frame: 'flash', layer: 'glow', x: p.sx, y: p.sy - 60, life: 0.13, size: 120, grow: 1.5, alpha: 1, tint: 0xffd08a, rotation: rand(0, 6), fadeIn: 0 });
         this.puffs(p.sx, p.sy - 60, depth, 7, 0xd8d0c8, 34, 0.5);
+        if (c.to) {
+          const e = worldToScreen(c.to.x, c.to.y, c.level * STOREY);
+          this.tracers.push({ x0: p.sx, y0: p.sy - 50, x1: e.sx, y1: e.sy - 50, life: 1 });
+          this.puffs(e.sx, e.sy - 50, c.to.x + c.to.y, c.hit ? 9 : 4, c.hit ? 0xffd9a0 : 0xd9b48a, c.hit ? 34 : 20, 0.45);
+          if (c.hit) this.fx.spawn({ frame: 'flash', layer: 'glow', x: e.sx, y: e.sy - 50, life: 0.2, size: 80, grow: 1.6, alpha: 1, tint: 0xff8a5a, rotation: rand(0, 6), fadeIn: 0 });
+        }
         break;
       case 'struggle':
         this.camera.shake(0.12 * near);
@@ -127,6 +144,16 @@ export class CueEffects {
     const cx = Math.max(view.left + m, Math.min(view.right - m, x));
     const cy = Math.max(view.top + m, Math.min(view.bottom - m, y));
     this.fx.spawn({ frame: 'ringSoft', layer: 'glow', x: cx, y: cy, life: 0.85 + wait, size: 46, grow: 4.2, squash: 1, alpha: 0.62 * strength, tint, fadeIn: 0.1 + wait * 0.5 });
+  }
+
+  drawTracers(pen: Phaser.GameObjects.Graphics, view: ViewTransform, dtMs: number): void {
+    for (let i = this.tracers.length - 1; i >= 0; i--) {
+      const t = this.tracers[i]!;
+      pen.lineStyle(3 * view.dpr * t.life, 0xffe9b0, 0.9 * t.life);
+      pen.lineBetween(view.toDeviceX(t.x0), view.toDeviceY(t.y0), view.toDeviceX(t.x1), view.toDeviceY(t.y1));
+      t.life -= dtMs / 170;
+      if (t.life <= 0) this.tracers.splice(i, 1);
+    }
   }
 
   light(lights: LightBuffers): void {

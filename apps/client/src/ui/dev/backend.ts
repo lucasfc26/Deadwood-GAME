@@ -31,7 +31,7 @@ export class DevBackend {
     const settings = { ...defaultSettings(mode), maxPlayers: Math.max(8, members) };
     return {
       id: 'r1', code: 'K7RQ2', name: 'Saloon do Lucas', isPublic: true, hasPassword: false, hostId: host ? 'p0' : 'p1', status: 'lobby', createdAt: Date.now(), settings,
-      members: CAST.slice(0, members).map((c, i) => ({ id: c.id, name: c.name, level: c.level, appearance: c.appearance, ready: i % 3 !== 2, connected: i !== 4, isHost: c.id === (host ? 'p0' : 'p1'), isBot: false })),
+      members: CAST.slice(0, members).map((c, i) => ({ id: c.id, name: c.name, level: c.level, appearance: c.appearance, ready: i % 3 !== 2, connected: i !== 4, isHost: c.id === (host ? 'p0' : 'p1'), isBot: false, team: null })),
     };
   }
   setRoom(room: RoomState | null): void { this.room = room; this.emit('room:state', room); }
@@ -89,9 +89,9 @@ export class DevBackend {
         { id: 'c2', text: { key: 'challenge.errands', params: { goal: 10 } }, progress: 10, goal: 10, rewardDollars: 40, done: true },
       ],
       history: [
-        { matchId: 'm1', playedAt: day(0.1), role: 'bartender', won: true, survived: true, players: 9, townName: 'Santa Poeira' },
-        { matchId: 'm2', playedAt: day(1), role: 'bandit', won: false, survived: false, players: 8, townName: 'Vale do Corvo' },
-        { matchId: 'm3', playedAt: day(3), role: 'gambler', won: true, survived: true, players: 11, townName: 'Rio Seco' },
+        { mode: 'story', matchId: 'm1', playedAt: day(0.1), role: 'bartender', won: true, survived: true, players: 9, townName: 'Santa Poeira' },
+        { mode: 'story', matchId: 'm2', playedAt: day(1), role: 'bandit', won: false, survived: false, players: 8, townName: 'Vale do Corvo' },
+        { mode: 'story', matchId: 'm3', playedAt: day(3), role: 'gambler', won: true, survived: true, players: 11, townName: 'Rio Seco' },
       ],
     };
   }
@@ -122,7 +122,7 @@ export class DevBackend {
       case 'room:kick': if (room) this.setRoom({ ...room, members: room.members.filter((m) => m.id !== body.playerId) }); break;
       case 'room:add_bots': if (room) {
         const free = CAST.filter((c) => !room.members.some((m) => m.id === c.id)).slice(0, Math.min((raw as { count: number }).count, room.settings.maxPlayers - room.members.length));
-        this.setRoom({ ...room, members: [...room.members, ...free.map((c) => ({ ...c, name: `Bot ${c.name}`, level: 1, ready: true, connected: true, isHost: false, isBot: true }))] });
+        this.setRoom({ ...room, members: [...room.members, ...free.map((c) => ({ ...c, name: `Bot ${c.name}`, level: 1, ready: true, connected: true, isHost: false, isBot: true, team: null }))] });
       } break;
       case 'room:transfer': if (room && body.playerId) this.setRoom({ ...room, hostId: body.playerId, members: room.members.map((m) => ({ ...m, isHost: m.id === body.playerId })) }); break;
       case 'room:appearance': if (room && body.appearance) { const a = body.appearance; this.setRoom({ ...room, members: room.members.map((m) => (m.id === 'p0' ? { ...m, appearance: a } : m)) }); } break;
@@ -145,6 +145,7 @@ export class DevBackend {
     connect: () => { self.status('connecting'); setTimeout(() => self.status('online'), 30); },
     disconnect: () => self.status('idle'),
     send: <E extends AckEvent>(event: E, payload: Command<E>) => later(null, 40).then(() => self.handle(event, payload)),
+    aim: () => undefined, // the gallery only plays the story
     move: (input) => { if (!self.auto) self.match?.engine.input('p0', input); },
   }))(this);
 }

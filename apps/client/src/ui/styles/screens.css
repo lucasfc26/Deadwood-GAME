@@ -50,7 +50,9 @@
 .side-card { padding: 1.6rem 1.5rem; display: grid; gap: 0.8rem; } .side-card > .icon { color: var(--gold); } .side-card p { color: var(--cream-soft); }
 .create { display: grid; gap: 1.5rem; max-width: 62rem; margin: 0 auto; }
 .create legend, .choices legend { font: 1rem/1 var(--display); margin-bottom: 0.55rem; }
-.mode-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.8rem; }
+.poster-team { width: 100%; min-width: 0; margin-top: 0.3rem; padding: 0.2rem 0.4rem; font: 0.9rem/1.2 var(--text); color: var(--ink); background: #fff8; border: 1px solid #5f463480; border-radius: 0.3rem; }
+.how-factions.two { grid-template-columns: 1fr 1fr; }
+.mode-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.8rem; }
 .mode-card { display: grid; justify-items: start; align-content: start; gap: 0.35rem; padding: 1rem; background: #fff5; border-radius: 0.5rem; box-shadow: inset 0 0 0 1.5px #5f463480; transition: background 0.15s, transform 0.15s; }
 .mode-card > .icon { font-size: 1.7rem; color: var(--wine); } .mode-card b { font: 1.25rem/1.1 var(--display); } .mode-card small { color: var(--ink-soft); line-height: 1.35; }
 .mode-card:hover:not(:disabled) { background: #fff9; transform: translateY(-2px); }
@@ -65,7 +67,9 @@
 .comp-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.7rem; }
 .comp-cell { display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.8rem; background: #fff5; border-radius: 0.4rem; border-left: 5px solid var(--f); } .comp-cell > .icon { color: var(--f); font-size: 1.3rem; } .comp-cell .stepper { flex: 1; }
 .role-pick h3 { display: flex; align-items: center; gap: 0.4rem; color: var(--f); margin-bottom: 0.5rem; }
-.role-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.role-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 0.4rem 1.2rem; }
+.role-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.role-row .stepper { flex: none; } .role-row .stepper-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .role-row .stepper-value { min-width: 4.8rem; font-size: 0.85rem; }
 .role-chip { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.75rem; border-radius: 9rem; box-shadow: inset 0 0 0 1.5px #5f463466; color: #6b5442; text-decoration: line-through; transition: background 0.15s; }
 .role-chip.on { background: var(--f); color: #fff6e2; box-shadow: none; text-decoration: none; } .role-chip:hover:not(:disabled) { filter: brightness(1.12); }
 .event-row { display: flex; gap: 0.7rem; align-items: start; } .event-row > .icon { font-size: 1.3rem; margin-top: 0.4rem; color: var(--wine); } .event-row .toggle { flex: 1; }
@@ -75,7 +79,7 @@
 .board { display: flex; flex-direction: column; min-height: 0; padding: 1rem 1.3rem; }
 .board-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; color: #f8e6c0; text-shadow: 0 2px 3px #000; }
 .board-head h1 { font-size: 2.1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .board-count { display: flex; gap: 0.4rem; font: 1.15rem/1 var(--display); white-space: nowrap; }
-.posters { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: minmax(12rem, 1fr); gap: 1.2rem 1.3rem; padding: 1.2rem 0.8rem 0.8rem; }
+.posters { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(12rem, 1fr); gap: 1.2rem 1.3rem; padding: 1.2rem 0.8rem 0.8rem; }
 .n-many { grid-template-columns: repeat(5, 1fr); gap: 0.9rem; }
 .poster { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto auto; justify-items: center; padding: 0.7rem 0.6rem 0.55rem; color: var(--ink); rotate: var(--tilt, 0deg); background: radial-gradient(100% 80% at 50% 30%, #f5e7c5, #dcc495); background-image: radial-gradient(100% 80% at 50% 30%, #f9edd0b0, #cfae7650), var(--fibre); background-color: #e6d2a6; box-shadow: 0 0 0 1px #7e5e38, 0 0.7rem 1.1rem -0.3rem #000b; animation: pinned 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2); transition: rotate 0.2s; }
 .poster:hover { rotate: 0deg; }

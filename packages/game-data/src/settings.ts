@@ -14,7 +14,8 @@ export const CHAOS_COMPOSITION_TABLE: Readonly<Record<number, Composition>> = {
 };
 
 export function compositionFor(settings: Pick<MatchSettings, 'mode' | 'composition'>, players: number): Composition | null {
-  if (settings.composition) return settings.composition;
+  const own = settings.composition;
+  if (own) return { gang: own.gang, neutral: own.neutral, town: players - own.gang - own.neutral };
   return (settings.mode === 'chaos' ? CHAOS_COMPOSITION_TABLE : COMPOSITION_TABLE)[players] ?? null;
 }
 
@@ -27,9 +28,12 @@ const STORY: MatchSettings = {
     lastWords: true, tie: 'none',
   },
   rules: { revealRoleOnDeath: true, ghosts: true, gangKnowsAllies: true, reconnectSeconds: 120, maxRounds: 8 },
+  map: 'medium',
   composition: null,
   enabledRoles: [...ROLE_IDS],
+  certainRoles: {},
   events: { enabled: [...TOWN_EVENT_IDS], frequency: 0.5 },
+  shootout: { teams: 0, lives: 3, magazine: 6, minutes: 8 },
 };
 
 /** Roles that keep the spotlight on chasing, capturing and rewards. */
@@ -54,6 +58,12 @@ export function defaultSettings(mode: GameMode = 'story'): MatchSettings {
     s.voting.tie = 'revote';
     s.voting.mandatory = true;
     s.rules.revealRoleOnDeath = false;
+  } else if (mode === 'bang') {
+    s.map = 'auto';
+  } else if (mode === 'rescue') {
+    // In a small one the sheriffs are home before anybody can cut them off.
+    s.map = 'medium';
+    s.shootout = { teams: 2, lives: 3, magazine: 6, minutes: 6 };
   }
   return s;
 }
@@ -67,6 +77,8 @@ function structuredCloneSettings(s: MatchSettings): MatchSettings {
     rules: { ...s.rules },
     composition: s.composition ? { ...s.composition } : null,
     enabledRoles: [...s.enabledRoles],
+    certainRoles: { ...s.certainRoles },
     events: { enabled: [...s.events.enabled], frequency: s.events.frequency },
+    shootout: { ...s.shootout },
   };
 }

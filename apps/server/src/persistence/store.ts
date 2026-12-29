@@ -95,6 +95,7 @@ export interface RoleStats {
   daysSurvived: number;
 }
 export interface HistoryEntry {
+  mode: GameMode;
   matchId: string;
   playedAt: Date;
   role: RoleId;

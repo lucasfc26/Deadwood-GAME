@@ -1,5 +1,5 @@
-import { BOT_THINK_MS, type AuditEntry, type Bot, type MatchCommand, type MatchEngine, type Outbound } from '@deadwood/game-core';
-import type { Ack, GameResult, GameStart, MoveInput, Snapshot } from '@deadwood/protocol';
+import { BOT_THINK_MS, type AuditEntry, type BotMind, type MatchCommand, type MatchEngine, type Outbound } from '@deadwood/game-core';
+import type { Ack, AimInput, GameResult, GameStart, MoveInput, Snapshot } from '@deadwood/protocol';
 import { SIM, type PlayerId } from '@deadwood/shared';
 import { now } from '../common/clock.js';
 import { INTERNAL_ERROR } from '../common/errors.js';
@@ -51,7 +51,7 @@ export class MatchHost {
     readonly playerIds: readonly PlayerId[],
     private readonly sink: MatchSink,
     private readonly hooks: MatchHooks,
-    private readonly bots: readonly Bot[] = [],
+    private readonly bots: readonly BotMind[] = [],
   ) {}
 
   get id(): string {
@@ -134,7 +134,7 @@ export class MatchHost {
     });
   }
   /** A bot that trips stands still for a moment; the match goes on. */
-  private forBot(bot: Bot, act: () => void): void {
+  private forBot(bot: BotMind, act: () => void): void {
     try {
       act();
     } catch (err) {
@@ -170,6 +170,13 @@ export class MatchHost {
       if (!this.stopped) this.engine.input(playerId, input);
     } catch (err) {
       log.error('input failed', { matchId: this.id, err });
+    }
+  }
+  aim(playerId: PlayerId, input: AimInput): void {
+    try {
+      if (!this.stopped) this.engine.aim?.(playerId, input);
+    } catch (err) {
+      log.error('aim failed', { matchId: this.id, err });
     }
   }
   command(playerId: PlayerId, command: MatchCommand): Ack {

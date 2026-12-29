@@ -7,7 +7,7 @@ import { cellLocked } from './jail.js';
 import { placeOf, progressErrands } from './errands.js';
 import { takeRelic } from './effects/deceit.js';
 import { fail } from './errors.js';
-import { hideoutOf, seatOn } from './places.js';
+import { hideoutOf, overTheSill, seatOn } from './places.js';
 import { finishManhunt, freightAt, returnGold, takeSack, vaultIsOpen, wantedActive } from './events.js';
 import { giveEvidence, makeEvidence } from './evidence.js';
 import { bountyClue } from './goals.js';
@@ -147,11 +147,7 @@ const HANDLERS: Record<InteractKind, Handler> = {
       const count = living(m).filter((q) => q !== p && q.pos.level === 0 && !m.world.isIndoors(q.pos) && !q.hidden && dist(q.pos, p.pos) < 15 * m.sightFactor).length;
       return tell(m, p, msg('notify.lookout', { count }), 'window');
     }
-    const n = w.side === 'N';
-    const line = n ? w.y : w.x;
-    const inside = (n ? p.pos.y : p.pos.x) < line ? 1 : -1;
-    const spot = (depth: number): WorldPos => n ? { x: w.x + 0.5, y: line + inside * depth, level: 0 } : { x: line + inside * depth, y: w.y + 0.5, level: 0 };
-    const landing = [0.45, 0.6, 0.9, 1.2].map(spot).find((s) => m.world.isFree(s, m.doorOpen));
+    const landing = overTheSill(m.world, w, p.pos, m.doorOpen);
     if (!landing) return tell(m, p, msg('error.window_blocked'), 'window');
     p.pos = landing;
     m.losCache.clear();

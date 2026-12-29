@@ -67,3 +67,19 @@
 
 @media (max-width: 1100px) { .hud-tl { width: 15rem; } .hud-tr { width: 16rem; } .hud-bl { width: 18rem; } .phase-plate { min-width: 17rem; } .minimap-dial { width: 9rem; height: 9rem; } .info, .info-players { grid-template-columns: 1fr; } .board-cols { grid-template-columns: 1fr 1fr; } }
 :root[data-contrast='high'] .hud { --plate: #0d0807f7; } :root[data-contrast='high'] .chat { background: #0d0807f2; }
+
+/* shootouts */
+.score { background: var(--plate); border-radius: 0.6rem; padding: 0.7rem 0.8rem; display: grid; gap: 0.6rem; box-shadow: inset 0 0 0 1px #ffffff1f, 0 0.3rem 1rem #0007; }
+.score-goal { display: flex; gap: 0.5rem; line-height: 1.3; } .score-goal .icon { color: #ffd21f; }
+.score-team h3 { font: 1.05rem/1.2 var(--display); display: flex; gap: 0.5rem; align-items: baseline; } .score-team h3 small { font: 0.82rem/1 var(--text); color: var(--gold); }
+.score-list { display: grid; gap: 0.15rem; } .score-list li { display: flex; align-items: center; gap: 0.45rem; padding: 0.15rem 0.3rem; border-radius: 0.3rem; } .score-list li > .icon:first-child { color: var(--seat); } .score-list .you { background: #ffffff1c; } .score-list .out { opacity: 0.5; } .score-list > li > .num { min-width: 1.4em; text-align: right; font: 1.05rem/1 var(--display); }
+.score-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lives { display: inline-flex; align-items: center; gap: 0.12rem; font-size: 0.8rem; color: #ef7a66; }
+.hostages { display: grid; gap: 0.3rem; } .hostages li { display: flex; align-items: center; gap: 0.45rem; padding: 0.3rem 0.5rem; border-radius: 0.35rem; background: #ffffff12; border-left: 3px solid #ffd21f; } .hostages small { margin-left: auto; color: var(--cream-soft); } .hostages .is-alarm, .hostages .is-loose { background: #8d383266; } .hostages .is-safe { border-color: #9cc58d; }
+.gun { display: flex; align-items: center; gap: 1.1rem; padding: 0.6rem 1.1rem; background: var(--plate); border-radius: 0.7rem; box-shadow: inset 0 0 0 1.5px #b88b4a99, 0 0.3rem 1rem #0008; } .gun .lives { font-size: 1.15rem; }
+.bullets { display: inline-flex; gap: 0.28rem; } .bullets i { width: 0.55rem; height: 1.5rem; border-radius: 0.3rem 0.3rem 0.1rem 0.1rem; background: #ffffff1c; } .bullets .on { background: linear-gradient(#b9783c 0 38%, #e2b85c 38%); } .is-reloading .bullets { opacity: 0.45; }
+.gun-state { display: grid; gap: 0.3rem; min-width: 10.5rem; } .gun-state b { font: 1.05rem/1 var(--display); } .is-ready .gun-state b { color: #ffd77a; } .gun-bar { height: 4px; background: #ffffff1f; } .gun-bar i { display: block; height: 100%; background: var(--gold); transform-origin: left; }
+.gun-keys { display: inline-flex; gap: 0.4rem; align-items: center; color: var(--cream-soft); font-size: 0.9rem; }
+.countdown { position: absolute; left: 50%; top: 32%; translate: -50% -50%; display: grid; justify-items: center; gap: 0.2rem; text-align: center; pointer-events: none; text-shadow: 0 2px 8px #000, 0 0 2px #000; } .countdown b { font: 6rem/1 var(--display); color: #ffd77a; } .countdown span { font: 1.5rem/1.2 var(--display); } .countdown small { display: block; font: 1.05rem/1.4 var(--text); } .countdown.is-down b { color: #ff9b86; }
+.feed { display: grid; justify-items: end; gap: 0.3rem; } .feed li { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.7rem; background: var(--plate); border-radius: 9rem; animation: slide 0.25s; }
+.duel-table { width: 100%; border-collapse: collapse; } .duel-table th { text-align: left; font-weight: 400; color: var(--ink-soft); padding: 0.3rem 0.5rem; } .duel-table td { padding: 0.35rem 0.5rem; border-top: 1px solid #2b1d1430; } .duel-table .won { background: #d4ad7140; } .duel-table .you b { text-decoration: underline; } .duel-who { display: flex; align-items: center; gap: 0.5rem; } .duel-who .portrait { width: 2.8rem; height: 2.8rem; } .duel-who > .icon { color: var(--seat); }

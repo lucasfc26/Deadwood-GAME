@@ -6,7 +6,7 @@ import { Button, Icon, TextField, Toggle, useBusy } from '../kit';
 import { sfx, useServices } from '../services';
 import { Page } from './Page';
 
-export const MODE_ICON: Record<GameMode, string> = { story: 'scroll', hunt: 'wanted', chaos: 'sandstorm', custom: 'gear' };
+export const MODE_ICON: Record<GameMode, string> = { story: 'scroll', hunt: 'wanted', chaos: 'sandstorm', bang: 'crosshair', rescue: 'lasso', custom: 'gear' };
 
 export function ModeCards({ value, onChange, disabled }: { value: GameMode; onChange: (m: GameMode) => void; disabled?: boolean }) {
   return (

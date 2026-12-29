@@ -6,6 +6,7 @@ import { useSeats } from '../colors';
 import { eventIcon } from '../content';
 import { Brand, Icon, useServerNow } from '../kit';
 import { sfx } from '../services';
+import { useDuel } from './Shootout';
 
 export const PHASE_ICON: Record<Phase, string> = {
   LOBBY: 'door', PREPARATION: 'scroll', DAY: 'sun', NIGHT: 'moon', DAWN: 'sunrise', DISCUSSION: 'chat', VOTING: 'ballot', RESOLUTION: 'gavel', FINISHED: 'flag',
@@ -15,6 +16,8 @@ export function PhasePlate() {
   const phase = useMatch((s) => s.phase);
   const trial = useMatch((s) => s.trial);
   const maxRounds = useMatch((s) => s.settings?.rules.maxRounds);
+  const mode = useMatch((s) => s.settings?.mode);
+  const duel = useDuel();
   const now = useServerNow(200);
   const ends = trial?.stageEndsAt ?? phase?.endsAt ?? 0;
   const left = Math.max(0, ends - now);
@@ -31,12 +34,12 @@ export function PhasePlate() {
   return (
     <header className={`phase-plate phase-${phase.phase.toLowerCase()} ${urgent ? 'is-urgent' : ''}`}>
       <div className="phase-main">
-        <span className="phase-icon"><Icon name={trial ? 'gavel' : PHASE_ICON[phase.phase]} /></span>
-        <span className="phase-text"><b>{trial ? t(`trial.stage.${trial.stage}`) : t(`phase.${phase.phase}`)}</b><small>{t('hud.round', { n: phase.round, max: maxRounds ?? '–' })}</small></span>
+        <span className="phase-icon"><Icon name={duel ? 'crosshair' : trial ? 'gavel' : PHASE_ICON[phase.phase]} /></span>
+        <span className="phase-text"><b>{duel ? t(`mode.${mode}`) : trial ? t(`trial.stage.${trial.stage}`) : t(`phase.${phase.phase}`)}</b><small>{duel ? t(phase.phase === 'PREPARATION' ? 'duel.getReady' : 'duel.fight') : t('hud.round', { n: phase.round, max: maxRounds ?? '–' })}</small></span>
         <time className="phase-time" role="timer" aria-label={t('hud.timeLeft', { time: formatClock(left) })}>{formatClock(left)}</time>
       </div>
       {progress === null ? null : <span className="phase-progress" aria-hidden><i style={{ transform: `scaleX(${1 - progress})` }} /></span>}
-      <Heads />
+      {duel ? null : <Heads />}
       {phase.events.length > 0 ? <div className="phase-events">{phase.events.map((e) => <span key={e.id} className="event-tag" title={t(`event.${e.id}.desc`)}><Icon name={eventIcon(e.id)} />{t(`event.${e.id}.name`)}<small>{formatClock(e.endsAt - now)}</small></span>)}</div> : null}
     </header>
   );

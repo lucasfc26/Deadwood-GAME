@@ -1,5 +1,5 @@
 /** Orchestrates the generator: design buildings -> plan lots -> stamp -> dress -> validate, re-rolling if needed. */
-import { FLOORS, Rng, TERRAINS, type Area, type Building, type PlaceKind, type Rect, type TownMap } from '@deadwood/shared';
+import { FLOORS, Rng, sizeOfSeed, TERRAINS, type Area, type Building, type PlaceKind, type Rect, type TownMap } from '@deadwood/shared';
 import type { GenerateTown } from '../contracts.js';
 import type { Blueprint } from './blueprint.js';
 import { compileWorld } from './create-world.js';
@@ -11,7 +11,7 @@ import {
   paintGround, reserveStreets, scatterNature,
 } from './outdoors.js';
 import { buildCourt } from './court.js';
-import { planTown, type Lot, type Plan } from './plan.js';
+import { HOMES, planTown, type Lot, type Plan } from './plan.js';
 import { transform, transposeTown, type Placement } from './stamp.js';
 import { pruneInteractables, validateTown } from './validate.js';
 
@@ -41,11 +41,20 @@ export function generateWithReport(seed: string): { map: TownMap; rejected: stri
 
 function buildTown(seed: string, rng: Rng): TownMap {
   const kinds: BuildingKind[] = ['saloon', 'hotel', 'bank', 'sheriff_office', 'clinic', 'church', 'warehouse', 'blacksmith', 'station'];
-  const homes = rng.fork('homes').int(3, 5);
+  const size = sizeOfSeed(seed);
+  const [fewest, most] = HOMES[size];
+  const homes = rng.fork('homes').int(fewest, most);
   for (let i = 0; i < homes; i++) kinds.push('residence');
   const ids = kinds.map((k, i) => (k === 'residence' ? `residence_${i - 8}` : k));
-  const blueprints = kinds.map((k, i) => designBuilding(k, rng.fork(`building/${ids[i]}`)));
-  const plan = planTown(rng.fork('plan'), blueprints.map((b, i) => ({ kind: kinds[i] as BuildingKind, w: b.w, d: b.d })));
+  const blueprints = kinds.map((k, i) => {
+    const first = designBuilding(k, rng.fork(`building/${ids[i]}`));
+    if (size === 'medium') return first;
+    // Of a few designs, the most compact or the most generous one.
+    const others = (size === 'small' ? [1, 2, 3, 4, 5, 6, 7, 8] : [1, 2, 3]).map((n) => designBuilding(k, rng.fork(`building/${ids[i]}/${n}`)));
+    const better = size === 'small' ? (a: Blueprint, b: Blueprint) => b.w * b.d < a.w * a.d : (a: Blueprint, b: Blueprint) => b.w * b.d > a.w * a.d;
+    return others.reduce((a, b) => (better(a, b) ? b : a), first);
+  });
+  const plan = planTown(rng.fork('plan'), blueprints.map((b, i) => ({ kind: kinds[i] as BuildingKind, w: b.w, d: b.d })), size);
 
   const { width, height } = plan;
   const names = new Namer(rng.fork('names'));

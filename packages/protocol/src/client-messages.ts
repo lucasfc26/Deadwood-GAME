@@ -1,4 +1,4 @@
-import { BEARD_STYLES, BODY_TYPES, FACE_STYLES, GAME_MODES, HAIR_COLORS, HAIR_STYLES, ROLE_IDS, SKIN_TONES, TOWN_EVENT_IDS } from '@deadwood/shared';
+import { BEARD_STYLES, BODY_TYPES, FACE_STYLES, GAME_MODES, MAP_SIZES, HAIR_COLORS, HAIR_STYLES, MAX_TEAMS, ROLE_IDS, SKIN_TONES, TOWN_EVENT_IDS } from '@deadwood/shared';
 import { z } from 'zod';
 
 /**
@@ -17,6 +17,17 @@ export const MoveInput = z.object({
   dy: z.number().min(-1).max(1),
 });
 export type MoveInput = z.infer<typeof MoveInput>;
+
+/** The gun, in the shootout modes. Sent while aiming, at most once per tick, and when the trigger is let go. */
+export const AimInput = z.object({
+  /** World-space direction of the pointer, in radians. */
+  angle: z.number().min(-7).max(7),
+  /** aim: the trigger is held. fire: let go, shoot. rest: lowered without shooting. */
+  state: z.enum(['aim', 'fire', 'rest']),
+  /** Server time of the picture the player was looking at. The server only believes it within a fraction of a second. */
+  at: z.number().nonnegative(),
+});
+export type AimInput = z.infer<typeof AimInput>;
 
 export const InteractCmd = z.object({ nonce, targetId: id, option: z.string().max(32).optional() });
 export type InteractCmd = z.infer<typeof InteractCmd>;
@@ -68,7 +79,7 @@ export const AppearanceSchema = z.object({
 const seconds = (min: number, max: number) => z.number().int().min(min).max(max);
 export const MatchSettingsSchema = z.object({
   mode: z.enum(GAME_MODES),
-  maxPlayers: z.number().int().min(4).max(12),
+  maxPlayers: z.number().int().min(2).max(12),
   durations: z.object({
     preparation: seconds(5, 60), day: seconds(20, 600), night: seconds(20, 400), dawn: seconds(5, 60),
     discussion: seconds(10, 400), defense: seconds(5, 60), voting: seconds(10, 120), resolution: seconds(5, 40),
@@ -82,11 +93,17 @@ export const MatchSettingsSchema = z.object({
     revealRoleOnDeath: z.boolean(), ghosts: z.boolean(), gangKnowsAllies: z.boolean(),
     reconnectSeconds: seconds(15, 600), maxRounds: z.number().int().min(3).max(15),
   }),
+  map: z.enum(MAP_SIZES),
   composition: z.object({
     town: z.number().int().min(1).max(11), gang: z.number().int().min(1).max(5), neutral: z.number().int().min(0).max(5),
   }).nullable(),
   enabledRoles: z.array(z.enum(ROLE_IDS)).min(1).max(ROLE_IDS.length),
+  certainRoles: z.partialRecord(z.enum(ROLE_IDS), z.number().int().min(1).max(11)),
   events: z.object({ enabled: z.array(z.enum(TOWN_EVENT_IDS)).max(TOWN_EVENT_IDS.length), frequency: z.number().min(0).max(1) }),
+  shootout: z.object({
+    teams: z.number().int().min(0).max(MAX_TEAMS).refine((n) => n !== 1), lives: z.number().int().min(1).max(20),
+    magazine: z.number().int().min(1).max(12), minutes: z.number().int().min(2).max(20),
+  }),
 });
 
 export const CreateRoomCmd = z.object({
@@ -101,6 +118,9 @@ export const RoomSettingsCmd = z.object({ nonce, settings: MatchSettingsSchema }
 export type RoomSettingsCmd = z.infer<typeof RoomSettingsCmd>;
 export const RoomTargetCmd = z.object({ nonce, playerId: id });
 export type RoomTargetCmd = z.infer<typeof RoomTargetCmd>;
+/** Which side somebody wants to fight on; null = wherever there is room. The host may move anybody. */
+export const TeamCmd = z.object({ nonce, playerId: id, team: z.number().int().min(0).max(MAX_TEAMS - 1).nullable() });
+export type TeamCmd = z.infer<typeof TeamCmd>;
 export const AddBotsCmd = z.object({ nonce, count: z.number().int().min(1).max(11) });
 export type AddBotsCmd = z.infer<typeof AddBotsCmd>;
 export const ReadyCmd = z.object({ nonce, ready: z.boolean() });
@@ -110,9 +130,11 @@ export type AppearanceCmd = z.infer<typeof AppearanceCmd>;
 export const EmptyCmd = z.object({ nonce });
 export type EmptyCmd = z.infer<typeof EmptyCmd>;
 
-/** Event name -> payload schema. All but player:move are acknowledged with an `Ack`. */
+/** Event name -> payload schema. All but player:move and gun:aim are acknowledged with an `Ack`. */
 export const CLIENT_EVENTS = {
   'player:move': MoveInput,
+  'gun:aim': AimInput,
+  'gun:reload': EmptyCmd,
   'player:interact': InteractCmd,
   'player:emote': EmoteCmd,
   /** Ask for full state after a page load. The server answers with room:state and, if a match is on, game:start. */
@@ -133,6 +155,7 @@ export const CLIENT_EVENTS = {
   'room:kick': RoomTargetCmd,
   /** Host only, in the lobby: as many bots as fit, up to `count`. They leave with room:kick. */
   'room:add_bots': AddBotsCmd,
+  'room:team': TeamCmd,
   'room:transfer': RoomTargetCmd,
   'room:start': EmptyCmd,
   'room:close': EmptyCmd,

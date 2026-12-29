@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
-import { Bot, type MatchPlayerSeed } from '@deadwood/game-core';
+import { createBot, type MatchPlayerSeed } from '@deadwood/game-core';
 import type { GameResult } from '@deadwood/protocol';
-import { Rng, type MatchSettings, type Msg } from '@deadwood/shared';
+import { Rng, sizedSeed, townSizeFor, type MatchSettings, type Msg } from '@deadwood/shared';
 import { now } from '../common/clock.js';
 import { randomToken } from '../common/crypto.js';
 import { AppError } from '../common/errors.js';
@@ -60,7 +60,7 @@ export class GameService implements OnApplicationShutdown {
   start(request: MatchRequest): MatchHost {
     const id = randomUUID();
     // Two independent draws: the public town seed must say nothing about roles and events.
-    const townSeed = randomToken(12);
+    const townSeed = sizedSeed(randomToken(12), townSizeFor(request.settings.map, request.players.length));
     const secretSeed = randomToken(32);
     const started = performance.now();
     let host: MatchHost;
@@ -69,12 +69,12 @@ export class GameService implements OnApplicationShutdown {
     try {
       const engine = this.engine.create({
         id, townSeed, secretSeed, settings: structuredClone(request.settings), now: now(),
-        players: request.players.map(({ id: playerId, name, appearance }) => ({ id: playerId, name, appearance })),
+        players: request.players.map(({ id: playerId, name, appearance, team }) => ({ id: playerId, name, appearance, team: team ?? null })),
       });
       host = new MatchHost(engine, request.players.map((p) => p.id), request.sink, {
         finished: (h, result) => this.finished(h, result),
         crashed: (h) => this.crashed(h),
-      }, request.players.filter((p) => p.isBot).map((p) => new Bot(p.id, engine.startPayload(p.id), engine, new Rng(randomToken(12)), alone)));
+      }, request.players.filter((p) => p.isBot).map((p) => createBot(p.id, engine.startPayload(p.id), engine, new Rng(randomToken(12)), alone)));
     } catch (err) {
       log.error('match could not be created', { roomCode: request.roomCode, err });
       throw new AppError(500, 'match.start_failed');

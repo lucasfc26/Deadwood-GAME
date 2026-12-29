@@ -9,6 +9,9 @@ export interface ControlEvents {
   interact(): void;
   cancel(): void;
   click(x: number, y: number, button: number): void;
+  /** The main button came up, wherever the pointer is by then. */
+  letGo(): void;
+  reload(): void;
   wheel(deltaY: number): void;
   /** Focus or permission lost: whoever was walking must stop at once. */
   released(): void;
@@ -41,6 +44,8 @@ export class Controls {
       this.point(e);
       if (this.enabled) this.events.click(this.pointerX, this.pointerY, e.button);
     }, { signal });
+    window.addEventListener('pointerup', (e) => { if (e.button === 0) this.events.letGo(); }, { signal });
+    window.addEventListener('pointermove', (e) => { if (e.buttons & 1) this.point(e); }, { signal });
     surface.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
     surface.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -61,6 +66,7 @@ export class Controls {
       this.held.add(e.code);
       if (e.code.startsWith('Arrow')) e.preventDefault();
     } else if (e.code === 'KeyE' && !e.repeat) this.events.interact();
+    else if (e.code === 'KeyR' && !e.repeat) this.events.reload();
     else if (e.code === 'Escape' && !e.repeat) this.events.cancel();
   }
 

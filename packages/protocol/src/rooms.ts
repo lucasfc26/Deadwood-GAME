@@ -10,6 +10,8 @@ export interface RoomMember {
   isHost: boolean;
   /** Played by the server. Always ready, never the host. */
   isBot: boolean;
+  /** Side chosen for the shootout modes; null = wherever there is room. */
+  team: number | null;
 }
 export interface RoomState {
   id: string;

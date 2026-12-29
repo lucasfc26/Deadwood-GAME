@@ -21,6 +21,18 @@ const POINTER_MS = 2500;
 /** How much closer, in tiles, another object must be to take the prompt away from the current one. */
 const STICKY = 0.35;
 
+/** What shootouts leave to be done with the furniture. */
+const IN_A_FIGHT: ReadonlySet<InteractKind> = new Set(['door', 'window', 'hide', 'sit', 'pray', 'drink', 'ring_bell']);
+
+/** Somebody to use rather than something: the hostages of a rescue. */
+export interface Extra {
+  id: string;
+  x: number;
+  y: number;
+  level: WorldPos['level'];
+  labelKey: string;
+}
+
 interface Candidate {
   kind: HoverTarget['kind'];
   id: string;
@@ -46,6 +58,8 @@ export class Interaction {
   resting: 'seat' | 'hide' | null = null;
   /** Object of the current errand: it wins over its neighbours. */
   wanted: string | null = null;
+  /** Shootouts: only doors and these people answer to E, and the pointer is busy aiming. */
+  people: readonly Extra[] | null = null;
   private emitted = '';
 
   constructor(private readonly world: World, private readonly doorOpen: DoorOpen, private readonly emit: (t: HoverTarget | null) => void, private readonly moveTo: (x: number, y: number) => void) {
@@ -80,6 +94,8 @@ export class Interaction {
         if (t.target === 'place') this.pickPlace(pos, view, pointer);
         else found = this.pickBeing(pos, actors, view, pointer, t);
       }
+    } else if (this.people) {
+      if (!busy) found = this.someone(pos, this.people) ?? this.nearest(pos, facing);
     } else if (!busy) {
       if (pointing && now - pointer.at < POINTER_MS) found = this.pickThing(pos, view, pointer) ?? this.pickBeing(pos, actors, view, pointer, null);
       if (!found || (found.kind === 'interactable' && !found.inRange)) {
@@ -125,12 +141,23 @@ export class Interaction {
     return { kind: 'interactable', id: i.id, labelKey, inRange, sx: p.sx, sy: p.sy, floorX: f.sx, floorY: f.sy, x: i.x, y: i.y, reach: i.radius };
   }
 
+  private someone(pos: WorldPos, people: readonly Extra[]): Candidate | null {
+    for (const e of people) {
+      if (e.level !== pos.level || Math.hypot(e.x - pos.x, e.y - pos.y) > 1.7) continue;
+      if (!this.world.lineOfSight(pos, { x: e.x, y: e.y, level: e.level }, this.doorOpen)) continue;
+      const p = worldToScreen(e.x, e.y, e.level * STOREY + 1.35);
+      const f = worldToScreen(e.x, e.y, e.level * STOREY);
+      return { kind: 'interactable', id: e.id, labelKey: e.labelKey, inRange: true, sx: p.sx, sy: p.sy, floorX: f.sx, floorY: f.sy, x: e.x, y: e.y, reach: 1.7 };
+    }
+    return null;
+  }
+
   private nearest(pos: WorldPos, facing: { dx: number; dy: number }): Candidate | null {
     let best: Interactable | null = null;
     let min = Infinity;
     for (const i of this.near(pos.x, pos.y)) {
       // Stairs are climbed by walking into them.
-      if (i.level !== pos.level || i.kind === 'stairs' || (i.kind === 'sit' && this.resting === 'seat') || (i.kind !== 'hide' && this.resting === 'hide')) continue;
+      if (i.level !== pos.level || (this.people && !IN_A_FIGHT.has(i.kind)) || i.kind === 'stairs' || (i.kind === 'sit' && this.resting === 'seat') || (i.kind !== 'hide' && this.resting === 'hide')) continue;
       const dx = i.x - pos.x;
       const dy = i.y - pos.y;
       const d = Math.hypot(dx, dy);

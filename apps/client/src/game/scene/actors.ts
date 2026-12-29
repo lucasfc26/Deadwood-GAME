@@ -1,5 +1,5 @@
 import type { ActorView, BodyView, FootprintView, PublicPlayer, Snapshot } from '@deadwood/protocol';
-import { SIM, STOREY, facingFromVector, vectorFromFacing, worldToScreen, type AnimId, type Facing, type Level } from '@deadwood/shared';
+import { PX_PER_Z, SIM, STOREY, facingFromVector, vectorFromFacing, worldToScreen, type AnimId, type Facing, type Level } from '@deadwood/shared';
 import { Sprite } from '../gfx/sprite';
 import { Effect } from '../gfx/world-pipeline';
 import { ActorTrack, newPose, type ActorPose, type ServerClock } from '../sim/interpolation';
@@ -11,6 +11,8 @@ import type { Skin, Wardrobe } from './skins';
 const SHADE = 0x0b0d1c;
 const SUN_SHADE = 0x24141c;
 const FADE_MS = 180;
+/** Height at which guns are held, in world units. */
+export const GUN_Z = 0.55;
 
 /** Tiles per second at which the feet of each clip do not slide. */
 const WALK_CLIP = 3.75;
@@ -56,6 +58,11 @@ export class Actor {
   veiled = false;
   hovered = false;
   targetable = false;
+  /** Shootouts: side, where the gun points (radians in the world) and whether bullets still go through them. */
+  paint: number | null = null;
+  aim: number | undefined;
+  shield = false;
+  readonly gun: Sprite;
 
   constructor(readonly id: string, fx: Particles) {
     this.body = new Sprite(fx.region('dot'));
@@ -63,6 +70,7 @@ export class Actor {
     this.cast = new Sprite(fx.region('dot'));
     this.ring = new Sprite(fx.region('ring'));
     this.held = new Sprite(fx.region('sack'));
+    this.gun = new Sprite(fx.region('revolver'));
     this.contact.tint = 0x1c1018;
     this.cast.effect = Effect.fill;
     this.cast.tint = SUN_SHADE;
@@ -135,8 +143,24 @@ export class Actor {
     const pulse = 1 + Math.sin(time * 4) * 0.04;
     const mark = this.targetable || this.hovered;
     r.scaleX = r.scaleY = (mark ? 0.62 : 0.5) * pulse;
-    r.tint = this.targetable ? 0xff6a4a : this.hovered ? 0xffe9b0 : this.ally ? 0xd8483c : 0xffd98a;
-    r.alpha = this.alpha * (mark ? 0.95 : this.rest ? 0 : this.ally ? 0.62 : this.local ? 0.34 : 0);
+    r.tint = this.targetable ? 0xff6a4a : this.hovered ? 0xffe9b0 : this.paint !== null ? this.paint : this.ally ? 0xd8483c : 0xffd98a;
+    r.alpha = this.alpha * (mark ? 0.95 : this.rest ? 0 : this.paint !== null && !ghost ? 0.85 : this.ally ? 0.62 : this.local ? 0.34 : 0);
+
+    if (this.shield && !ghost) b.alpha *= 0.55 + 0.3 * Math.sin(time * 14);
+    const w = this.gun;
+    w.alpha = this.aim !== undefined && !ghost && this.anim !== 'death' ? b.alpha : 0;
+    if (this.aim !== undefined) {
+      const dx = Math.cos(this.aim);
+      const dy = Math.sin(this.aim);
+      const turn = Math.atan2((dx + dy) / 2, dx - dy);
+      w.x = p.sx + Math.cos(turn) * 27;
+      w.y = p.sy - GUN_Z * PX_PER_Z + Math.sin(turn) * 17;
+      w.rotation = turn;
+      w.scaleX = 0.85;
+      // Never upside down.
+      w.scaleY = Math.cos(turn) < 0 ? -0.85 : 0.85;
+      w.depth = depth + (dx + dy > 0 ? 0.03 : -0.03);
+    }
 
     const o = this.held;
     o.alpha = this.carrying && !dark ? b.alpha : 0;
@@ -232,9 +256,13 @@ export class Actors {
     for (const id of this.prisoners.keys()) if (!players.some((p) => p.id === id && p.cell)) this.prisoners.delete(id);
   }
 
+  /** Shootouts: everybody wears the colour of their side, and hostages stand out. */
+  sides = false;
+
   private dress(a: Actor): void {
     const player = a.seen === 'silhouette' ? null : (this.players.get(a.id) ?? null);
     a.player = player;
+    a.paint = this.sides && player ? Number.parseInt(player.color.slice(1), 16) : null;
     a.skin = (player && this.wardrobe.of(player.appearance)) ?? this.wardrobe.stranger;
   }
 
@@ -250,6 +278,8 @@ export class Actors {
         this.remote.set(view.id, a);
       }
       a.track.push(s.t, view);
+      a.aim = view.aim;
+      a.shield = view.shield === true;
     }
     for (const a of this.remote.values()) if (a.track.lastT < s.t) a.track.absent(s.t);
 
@@ -357,7 +387,8 @@ export class Actors {
       }
       // Close enough to notice somebody in a hideout: a shape among the straw, not a person standing outside it.
       a.tuck += ((a.rest === 'hide' ? 0.6 : 0) - a.tuck) * Math.min(1, dtMs / 90);
-      a.play(p.anim, dtMs);
+      // The outstretched arm of a voter also points a gun.
+      a.play(a.aim !== undefined && p.anim === 'idle' ? 'vote' : p.anim, dtMs);
       this.place(a, grade, shadows, time, veiled, onStep);
     }
     if (this.local.skin) this.place(this.local, grade, shadows, time, veiled, onStep);
@@ -409,6 +440,7 @@ export class Actors {
     if (a.ring.alpha > 0) this.floor.push(a.ring);
     this.standing.push(a.body);
     if (a.held.alpha > 0) this.standing.push(a.held);
+    if (a.gun.alpha > 0) this.standing.push(a.gun);
   }
 
   *visible(): Iterable<Actor> {

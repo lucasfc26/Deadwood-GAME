@@ -129,6 +129,10 @@ export const CATALOG_TEXT = {
   'reward.exposed_outlaw': 'Foras da lei desmascarados ({count})',
   'reward.ability_success': 'Ofício bem executado ({count})',
   'reward.pocket': 'Dinheiro no bolso (${count})',
+  'reward.duel': 'Foi ao tiroteio',
+  'reward.duel_won': 'Venceu o tiroteio',
+  'reward.takedown': 'Derrubados ({count})',
+  'reward.rescue': 'Trouxe um refém a salvo',
 
   'item.sole.0': 'Botas de sola lisa',
   'item.sole.1': 'Botas de sola com estrela',

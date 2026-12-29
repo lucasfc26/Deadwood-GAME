@@ -25,7 +25,7 @@ export const PLACE_KINDS = [
 ] as const;
 export type PlaceKind = (typeof PLACE_KINDS)[number];
 
-export const GAME_MODES = ['story', 'hunt', 'chaos', 'custom'] as const;
+export const GAME_MODES = ['story', 'hunt', 'chaos', 'bang', 'rescue', 'custom'] as const;
 export type GameMode = (typeof GAME_MODES)[number];
 
 export const TOWN_EVENT_IDS = ['sandstorm', 'blackout', 'bank_heist', 'train_arrival', 'wanted'] as const;

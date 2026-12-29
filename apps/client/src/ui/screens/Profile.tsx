@@ -1,5 +1,5 @@
 import type { ProfileResponse } from '@deadwood/protocol';
-import { FACTIONS, type Msg } from '@deadwood/shared';
+import { FACTIONS, isShootout, type Msg } from '@deadwood/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { formatDate, formatDay, formatNumber, t, tm } from '../../i18n';
 import { toMsg } from '../../net';
@@ -8,6 +8,7 @@ import { factionClass, FACTION_ICON } from '../colors';
 import { allRoles, roleDef, roleIcon } from '../content';
 import { Button, Empty, Failure, Icon, Loading, Portrait, Segmented } from '../kit';
 import { useServices } from '../services';
+import { MODE_ICON } from './CreateRoom';
 import { Page, Wallet } from './Page';
 
 function useProfile() {
@@ -72,7 +73,7 @@ export function ProfileScreen() {
                 ))}</ul>
               ) : data.history.length === 0 ? <Empty icon="scroll" title={t('profile.noHistory')} text={t('profile.noHistory.text')} /> : (
                 <ul className="history">{data.history.map((h) => (
-                  <li key={h.matchId} className={factionClass(roleDef(h.role).faction)}><Icon name={roleIcon(h.role)} size="1.8rem" /><div><b>{h.townName}</b><small>{t('profile.historyLine', { role: t(roleDef(h.role).nameKey), n: h.players })} · {t(h.survived ? 'profile.survived' : 'profile.died')}</small></div><span className={`stamp ${h.won ? 'stamp-won' : 'stamp-lost'}`}>{t(h.won ? 'profile.won' : 'profile.lost')}</span><small>{formatDate(h.playedAt)}</small></li>
+                  <li key={h.matchId} className={isShootout(h.mode) ? '' : factionClass(roleDef(h.role).faction)}><Icon name={isShootout(h.mode) ? MODE_ICON[h.mode] : roleIcon(h.role)} size="1.8rem" /><div><b>{h.townName}</b><small>{t('profile.historyLine', { role: t(isShootout(h.mode) ? `mode.${h.mode}` : roleDef(h.role).nameKey), n: h.players })} · {t(h.survived ? 'profile.survived' : 'profile.died')}</small></div><span className={`stamp ${h.won ? 'stamp-won' : 'stamp-lost'}`}>{t(h.won ? 'profile.won' : 'profile.lost')}</span><small>{formatDate(h.playedAt)}</small></li>
                 ))}</ul>
               )}
             </section>

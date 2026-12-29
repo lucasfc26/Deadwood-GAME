@@ -1,7 +1,7 @@
-import { walk, type World } from '@deadwood/game-core';
-import type { GameStart, PhaseInfo, PublicPlayer, SelfState, Snapshot, TrialState, WorldCue } from '@deadwood/protocol';
+import { bulletReach, walk, type World } from '@deadwood/game-core';
+import type { GameStart, PhaseInfo, PublicPlayer, SelfState, ShootoutState, Snapshot, TrialState, WorldCue } from '@deadwood/protocol';
 import {
-  facingFromVector, FLOORS, SIM, STOREY, TERRAINS, vectorFromFacing, worldToScreen, type Facing, type Level, type WorldPos,
+  facingFromVector, FLOORS, GUN, SHERIFFS, SIM, spreadAt, STOREY, TERRAINS, vectorFromFacing, worldToScreen, type Facing, type Level, type WorldPos,
 } from '@deadwood/shared';
 import type { AudioDirector, GameViewHooks, SfxId } from '../../contracts';
 import { QUALITY, type Stage } from '../gfx/stage';
@@ -12,7 +12,7 @@ import { aim, Guide, Route, type GuideStep } from '../sim/guide';
 import { Predictor, type Steering } from '../sim/predictor';
 import { Geometry, type SightField } from '../sim/sight-field';
 import { Seats, Stance } from '../sim/stance';
-import { Actors, sortByDepth, type Actor } from './actors';
+import { Actors, GUN_Z, sortByDepth, type Actor } from './actors';
 import { emitAura } from './auras';
 import { Ambience } from './ambience';
 import { Autopilot } from './autopilot';
@@ -20,7 +20,7 @@ import { CameraRig, type CameraFocus } from './camera';
 import type { Controls } from './controls';
 import { CueEffects } from './cues';
 import { Highlight } from './highlight';
-import { Interaction, promptHeight, type Targeting } from './interaction';
+import { Interaction, promptHeight, type Extra, type Targeting } from './interaction';
 import { Labels } from './labels';
 import { Lamps, type LightScene } from './lights';
 import { Particles } from './particles';
@@ -83,6 +83,19 @@ export class Session {
   private readonly rules: GameStart['settings']['rules'];
   private phaseClock = 0;
 
+  /** Shootouts only: the gun, and who is where. */
+  private readonly arena: GameStart['shootout'];
+  private shootout: ShootoutState | null = null;
+  private gun: Snapshot['gun'];
+  /** Server time from which the cone narrows; null = gun lowered. */
+  private aimFrom: number | null = null;
+  /** The trigger was let go a moment before the gun was ready. */
+  private fireSoon = false;
+  private aimSentAt = 0;
+  private aimAngle = 0;
+  private lawful = false;
+  private readonly cone: { x: number; y: number }[] = [];
+
   private readonly pos: WorldPos = { x: 0, y: 0, level: 0 };
   private place: ViewerPlace = { buildingId: null, level: 0 };
   private areaId: string | null | undefined = undefined;
@@ -135,13 +148,15 @@ export class Session {
     this.predictor = new Predictor(
       (pos, dir, speed, dt) => walk(world, pos, dir, speed, dt, this.doorOpen),
       { ...(map.spawns[0] ?? map.trial.center), level: 0 },
-      () => (this.isHeld ? 0 : SIM.WALK_SPEED),
+      () => (this.isHeld ? 0 : SIM.WALK_SPEED * (this.gun?.pace ?? 1)),
     );
     this.seats = new Seats(map);
     this.guide = new Guide(world);
     this.highlight = new Highlight(loaded.town, map);
     this.actors = new Actors(start.you, this.fx, wardrobe, this.seats);
     this.actors.hall = world.map.trial.center;
+    this.arena = start.shootout;
+    this.actors.sides = this.arena !== undefined;
     this.lamps = new Lamps(map, world, field, stage.lights, this.fx.region('dot'));
     this.lightScene = {
       time: 0, dtMs: 16, view: this.stage.view, mood: this.stage.mood, place: this.place, dark: this.dark, ambient: this.ambient, cut: this.stage.cutout,
@@ -177,6 +192,7 @@ export class Session {
     this.setSelf(start.self);
     this.setPhase(start.phase);
     this.setTrial(start.trial);
+    if (start.shootout) this.setShootout(start.shootout.state);
   }
 
   // ---------------------------------------------------------------- inputs from the server
@@ -207,14 +223,27 @@ export class Session {
     if (p.events.some((e) => e.id === 'train_arrival')) this.trainUntil = Math.max(this.trainUntil, performance.now() + 12_000);
   }
   setPlayers(players: readonly PublicPlayer[]): void {
-    this.actors.setPlayers(players);
+    const guests = (this.arena?.hostages ?? []).map((h): PublicPlayer => ({ ...h, color: '#ffd21f', alive: true, connected: true, role: null }));
+    this.actors.setPlayers(guests.length > 0 ? [...players, ...guests] : players);
   }
   setSelf(self: SelfState): void {
     this.self = self;
-    this.errandItem = self.objectives.find((o) => o.kind === 'errand' && !o.done && o.at)?.at?.itemId ?? null;
+    this.pickErrand();
     this.actors.setAllies(self.allies.map((a) => a.id));
     this.actors.local.seen = self.alive ? 'clear' : 'ghost';
     this.visionDirty = true;
+  }
+  /** With several places to choose from, the closest; the current one is kept until another is clearly nearer. */
+  private pickErrand(): void {
+    let best = Infinity;
+    let item: string | null = null;
+    for (const o of this.self?.objectives ?? []) {
+      if (o.kind !== 'errand' || o.done || !o.at) continue;
+      const d = Math.hypot(o.at.x - this.pos.x, o.at.y - this.pos.y) - (o.at.itemId === this.errandItem ? 3 : 0);
+      // The story's errands come in order: only shootouts offer a choice.
+      if (d < best && (item === null || this.arena)) { best = d; item = o.at.itemId; }
+    }
+    this.errandItem = item;
   }
   setTrial(t: TrialState | null): void {
     this.trial = t;
@@ -222,8 +251,114 @@ export class Session {
   setTargeting(t: Targeting | null): void {
     this.interaction.targeting = t;
     this.hoverIn = 0;
-    this.stage.game.canvas.style.cursor = t ? 'crosshair' : 'default';
+    this.stage.game.canvas.style.cursor = t || this.arena ? 'crosshair' : 'default';
   }
+  setShootout(s: ShootoutState): void {
+    this.shootout = s;
+    this.lawful = this.arena?.haven != null && s.scores.find((x) => x.id === this.actors.local.id)?.team === SHERIFFS;
+  }
+  /** Hostages this player could do something about, where they are seen to be. */
+  private *hostagesAtHand(): Iterable<Extra> {
+    const all = this.shootout?.hostages ?? [];
+    const leading = all.some((h) => h.by === this.actors.local.id);
+    for (const h of all) {
+      const wanted = this.lawful ? !leading && (h.state === 'held' || h.state === 'loose') : h.state === 'loose';
+      const seen = wanted ? this.actors.find(h.id) : null;
+      if (seen) yield { id: h.id, x: seen.x, y: seen.y, level: seen.level, labelKey: this.lawful ? 'interact.free_hostage' : 'interact.grab_hostage' };
+    }
+  }
+
+  // ---------------------------------------------------------------- the gun
+
+  private get armed(): boolean {
+    return this.arena !== undefined && this.phase?.phase === 'DAY' && !this.isGhost && !this.predictor.isFrozen && this.gun !== undefined && this.busyUntil <= this.serverNow();
+  }
+  private raiseGun(): void {
+    if (!this.armed) return;
+    this.aimFrom = Math.max(this.serverNow(), this.gun!.reloadUntil);
+    this.fireSoon = false;
+    this.aimSentAt = 0;
+    this.follow();
+  }
+  /** Puts the gun away without shooting. */
+  lowerGun(): void {
+    if (this.aimFrom === null) return;
+    this.aimFrom = null;
+    this.fireSoon = false;
+    this.actors.local.aim = undefined;
+    this.hooks.sendAim({ angle: this.aimAngle, state: 'rest', at: this.serverNow() });
+  }
+  letGo(): void {
+    if (this.aimFrom === null || !this.gun) return;
+    this.follow();
+    const wait = Math.max(this.gun.nextShotAt, this.gun.reloadUntil) - this.serverNow();
+    if (wait <= 0) this.fire();
+    // Almost ready: shoot as soon as it is. Otherwise nothing happens, and nothing is wasted.
+    else if (wait < 260) this.fireSoon = true;
+    else this.lowerGun();
+  }
+  private fire(): void {
+    this.aimFrom = null;
+    this.fireSoon = false;
+    this.actors.local.aim = undefined;
+    // Others are drawn a little in the past; the server checks the shot against what was on this screen.
+    this.hooks.sendAim({ angle: this.aimAngle, state: 'fire', at: this.clock.renderTime(performance.now()) });
+  }
+  reload(): void {
+    if (this.arena && !this.isGhost) this.hooks.reload();
+  }
+  /** Turns the gun towards the pointer, at the height of a chest: people are aimed at where they are drawn. */
+  private follow(): void {
+    if (this.controls.pointerX < 0) return;
+    const w = this.stage.view.cssToWorld(this.controls.pointerX, this.controls.pointerY, this.pos.level * STOREY + GUN_Z);
+    const dx = w.x - this.pos.x;
+    const dy = w.y - this.pos.y;
+    if (Math.hypot(dx, dy) > 0.15) this.aimAngle = Math.atan2(dy, dx);
+  }
+  private stepGun(): void {
+    if (this.aimFrom === null) return;
+    if (!this.armed) return this.lowerGun();
+    this.follow();
+    this.actors.local.aim = this.aimAngle;
+    const now = this.serverNow();
+    if (this.fireSoon && now >= Math.max(this.gun!.nextShotAt, this.gun!.reloadUntil)) return this.fire();
+    const local = performance.now();
+    if (local - this.aimSentAt < SIM.TICK_MS) return;
+    this.aimSentAt = local;
+    this.hooks.sendAim({ angle: this.aimAngle, state: 'aim', at: now });
+  }
+  /** Where the next bullet may go, cut by walls. */
+  private drawCone(): void {
+    if (this.aimFrom === null) return;
+    const { pen, view: v } = this.stage;
+    const z = this.pos.level * STOREY + GUN_Z;
+    const now = this.serverNow();
+    const half = spreadAt(now - this.aimFrom);
+    const ready = now >= Math.max(this.gun?.nextShotAt ?? 0, this.gun?.reloadUntil ?? 0);
+    const rays = 18;
+    const at = (x: number, y: number, out: { x: number; y: number }): void => {
+      const p = worldToScreen(x, y, z);
+      out.x = v.toDeviceX(p.sx);
+      out.y = v.toDeviceY(p.sy);
+    };
+    for (let i = 0; i <= rays + 1; i++) this.cone[i] ??= { x: 0, y: 0 };
+    at(this.pos.x, this.pos.y, this.cone[0]!);
+    for (let i = 0; i <= rays; i++) {
+      const a = this.aimAngle + half * ((i / rays) * 2 - 1);
+      const d = bulletReach(this.loaded.world, this.doorOpen, this.pos, a, 6);
+      at(this.pos.x + Math.cos(a) * d, this.pos.y + Math.sin(a) * d, this.cone[i + 1]!);
+    }
+    const steady = 1 - (half - GUN.SPREAD_MIN) / (GUN.SPREAD_MAX - GUN.SPREAD_MIN);
+    const tint = !ready ? 0xb0a596 : steady > 0.97 ? 0xff6a4a : 0xffd77a;
+    pen.fillStyle(tint, ready ? 0.3 + 0.12 * steady : 0.2);
+    pen.fillPoints(this.cone, true);
+    // A dark edge under the bright one, to be seen on sand and at night alike.
+    pen.lineStyle(4 * v.dpr, 0x2b1d14, 0.45);
+    pen.strokePoints(this.cone, true);
+    pen.lineStyle(1.8 * v.dpr, tint, ready ? 0.95 : 0.6);
+    pen.strokePoints(this.cone, true);
+  }
+
   say(id: string, text: string): void {
     if (this.actors.find(id)) this.labels.say(id, text);
   }
@@ -256,8 +391,13 @@ export class Session {
       this.busyUntil = you.busyUntil;
     }
     this.wantedSight = s.sight;
+    this.gun = s.gun;
+    this.actors.local.shield = (s.gun?.shieldUntil ?? 0) > s.t;
+    this.mates = s.mates ?? [];
     this.actors.applySnapshot(s);
   }
+
+  private mates: NonNullable<Snapshot['mates']> = [];
 
   private syncDoors(open: readonly string[]): void {
     for (const id of open) if (!this.openDoors.has(id)) this.turnDoor(id, true);
@@ -293,7 +433,8 @@ export class Session {
     // Stairs are climbed on foot.
     if (item?.kind === 'stairs') return this.walkTo(id);
     // Holding a movement key would cancel a slow action right after it started.
-    if (item && item.durationMs > 0) this.controls.muteHeld();
+    if (!item || item.durationMs > 0) this.controls.muteHeld();
+    this.lowerGun();
     this.hooks.interact({ targetId: id });
   }
 
@@ -312,6 +453,12 @@ export class Session {
   }
 
   click(x: number, y: number, button: number): void {
+    // The mouse aims; walking is for the keys.
+    if (this.arena) {
+      if (button === 0) this.raiseGun();
+      else this.lowerGun();
+      return;
+    }
     const t = this.interaction.targeting;
     this.hoverIn = 0;
     this.pick();
@@ -366,6 +513,7 @@ export class Session {
     this.camera.onWheel(deltaY);
   }
   releaseInput(): void {
+    this.lowerGun();
     this.autopilot.cancel();
   }
   setBaseZoom(zoom: number): void {
@@ -406,6 +554,7 @@ export class Session {
       this.visionDirty = true;
     }
     this.stance.update(dt, this.pos, predictor.moving ? null : (this.rest ?? null), this.rest ? this.seats.rise(this.rest.x, this.rest.y, this.pos.level) : 0);
+    this.stepGun();
     this.moveLocal(dt, lastX, lastY);
     this.updatePlace(!this.placed);
 
@@ -488,10 +637,11 @@ export class Session {
       if (this.rest) a.facing = this.rest.facing;
       else if (this.stoppedFor > 450) a.facing = this.serverFacing;
     }
+    if (this.aimFrom !== null) a.facing = facingFromVector(Math.cos(this.aimAngle), Math.sin(this.aimAngle));
     const server = this.serverAnim;
     const carrying = server === 'carry';
     a.carrying = carrying ? 'body' : undefined;
-    const still = server === 'walk' ? 'idle' : server;
+    const still = this.aimFrom !== null ? 'vote' : server === 'walk' ? 'idle' : server;
     a.play(walking ? (carrying ? 'carry' : 'walk') : still, dt);
   }
   private get lastSteer(): Steering {
@@ -574,6 +724,7 @@ export class Session {
   }
 
   private pick(): void {
+    if (this.arena) this.interaction.people = [...this.hostagesAtHand()];
     this.interaction.update(
       this.pos, vectorFromFacing(this.actors.local.facing), this.actors, this.stage.view,
       { x: this.controls.pointerX, y: this.controls.pointerY, at: this.controls.pointerAt }, performance.now(),
@@ -584,6 +735,7 @@ export class Session {
 
   /** Chooses the landmark to point at. The arrow follows it on every frame; the choice can wait a few. */
   private lookAhead(): void {
+    if (this.arena) this.pickErrand();
     const wanted = this.phase && ERRAND_PHASES.has(this.phase.phase) && !this.isGhost ? this.errandItem : null;
     this.lead = wanted ? this.guide.next(this.pos, wanted) : null;
     this.plotRoute();
@@ -759,6 +911,8 @@ export class Session {
     const pen = this.stage.pen;
     const v = this.stage.view;
     pen.clear();
+    this.drawCone();
+    this.cues.drawTracers(pen, v, this.frameMs);
     const plot = this.interaction.hoverPlace;
     if (plot) {
       const { x, y, w, h } = plot.rect;
@@ -801,6 +955,7 @@ export class Session {
     this.audio.setListener(this.pos.x, this.pos.y, this.pos.level);
     const others: { id: string; x: number; y: number; silhouette: boolean }[] = [];
     for (const o of this.actors.visible()) if (o.pose.present) others.push({ id: o.id, x: o.x, y: o.y, silhouette: o.seen === 'silhouette' });
+    for (const m of this.mates) if (!others.some((o) => o.id === m.id)) others.push({ id: m.id, x: m.x, y: m.y, silhouette: false });
     this.hooks.onMinimap({ you: { x: this.pos.x, y: this.pos.y, facing: a.facing }, others });
   }
 

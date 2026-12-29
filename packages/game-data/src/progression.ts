@@ -10,6 +10,7 @@ export interface RewardRule {
 }
 export const REWARD_IDS = [
   'participation', 'victory', 'survival', 'objective', 'errand', 'right_vote', 'exposed_outlaw', 'ability_success', 'pocket',
+  'duel', 'duel_won', 'takedown', 'rescue',
 ] as const;
 export type RewardId = (typeof REWARD_IDS)[number];
 
@@ -25,6 +26,11 @@ export const REWARD_RULES: Readonly<Record<RewardId, RewardRule>> = {
   ability_success: rule('ability_success', 2, 6, 6),
   /** Dollars physically held at the end (loot, bets); capped so that nobody farms the poker table. */
   pocket: rule('pocket', 1, 0, 40),
+  // Shootouts are short and easy to repeat: they pay less, and even less when over in no time (see game-core).
+  duel: rule('duel', 5, 15),
+  duel_won: rule('duel_won', 12, 30),
+  takedown: rule('takedown', 1, 4, 10),
+  rescue: rule('rescue', 6, 20),
 };
 
 /** Total xp needed to *reach* a level. Level 1 = 0, 2 = 120, 3 = 280... */

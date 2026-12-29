@@ -1,5 +1,5 @@
 import type {
-  AnimId, Appearance, EvidenceView, FactionId, Facing, Level, MatchSettings, Msg, Phase, PlaceKind, PlayerId, RoleId,
+  AnimId, Appearance, EvidenceView, FactionId, Facing, Level, MatchSettings, Msg, Phase, PlaceKind, PlayerId, RoleId, ShootoutMode,
   TownEventId, Weather, WorldPos,
 } from '@deadwood/shared';
 import type { ChatChannel } from './client-messages.js';
@@ -37,6 +37,8 @@ export interface GameStart {
   evidence: EvidenceView[];
   chat: ChatMessage[];
   trial: TrialState | null;
+  /** Only in the shootout modes. */
+  shootout?: ShootoutStart;
 }
 
 export interface PhaseInfo {
@@ -105,6 +107,10 @@ export interface ActorView {
   carrying?: string;
   /** Sitting on a seat or tucked into a hideout: `x`, `y` and `facing` are those of that place. */
   rest?: 'seat' | 'hide';
+  /** Shootout: pointing a gun this way, in radians. */
+  aim?: number;
+  /** Shootout: just came back and cannot be hit. */
+  shield?: true;
 }
 export interface BodyView {
   id: string;
@@ -146,6 +152,54 @@ export interface Snapshot {
   footprints?: FootprintView[];
   /** Current effective sight in tiles, so the client draws matching darkness. */
   sight: number;
+  /** Your gun. Only in the shootout modes. */
+  gun?: GunState;
+  /** Where your team is, seen or not, for the map. */
+  mates?: { id: PlayerId; x: number; y: number }[];
+}
+
+/** Times are server epoch ms; 0 = not happening. */
+export interface GunState {
+  ammo: number;
+  nextShotAt: number;
+  reloadUntil: number;
+  shieldUntil: number;
+  /** Lying on the ground until then. */
+  downUntil: number;
+  /** Fraction of the walking speed: a hostage slows down whoever leads them. */
+  pace: number;
+}
+export interface ShootoutScore {
+  id: PlayerId;
+  /** Index of the side; everybody has their own when there are no teams. */
+  team: number;
+  lives: number;
+  kills: number;
+  falls: number;
+}
+export interface HostageState {
+  id: string;
+  /** House where they are held. */
+  buildingId: string;
+  x: number;
+  y: number;
+  level: Level;
+  /** held: tied up. following: behind `by`. loose: free but alone; they walk back if nobody comes. safe: rescued. */
+  state: 'held' | 'following' | 'loose' | 'safe';
+  by: PlayerId | null;
+  /** Somebody is untying them right now: the bandits hear the struggle. */
+  alarm: boolean;
+}
+export interface ShootoutState {
+  scores: ShootoutScore[];
+  hostages: HostageState[];
+}
+export interface ShootoutStart {
+  state: ShootoutState;
+  /** They walk the town as actors with these ids, but are nobody's seat. */
+  hostages: { id: string; name: string; appearance: Appearance }[];
+  /** Where the hostages must be brought. */
+  haven: { buildingId: string } | null;
 }
 
 export type NotificationTone = 'info' | 'good' | 'bad' | 'mystery' | 'event';
@@ -170,6 +224,10 @@ export interface WorldCue {
   muffled: boolean;
   actorId?: string;
   ref?: string;
+  /** Gunshots in plain view: where the bullet stopped. */
+  to?: { x: number; y: number };
+  /** The bullet found somebody. */
+  hit?: boolean;
 }
 
 export interface ChatMessage {
@@ -228,6 +286,8 @@ export interface GameResult {
   replay: ReplayTrack;
   /** The secret seed, published for auditing. */
   secretSeed: string;
+  /** Final board of a shootout. `winner` is a team index, or null for a draw. */
+  shootout?: { mode: ShootoutMode; teams: number; winner: number | null; scores: ShootoutScore[] };
 }
 export interface TimelineEntry {
   round: number;
@@ -267,6 +327,9 @@ export interface ServerEvents {
   'game:dawn': DawnReport;
   'game:result': GameResult;
   'chat:message': ChatMessage;
+  'shootout:state': ShootoutState;
+  /** Somebody fell. `by` is null when they left. */
+  'shootout:fall': { by: PlayerId | null; target: PlayerId; livesLeft: number };
   'server:error': { error: Msg };
 }
 export type ServerEvent = keyof ServerEvents;

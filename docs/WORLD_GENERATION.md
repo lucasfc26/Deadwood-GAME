@@ -8,6 +8,11 @@ import { createWorld, generateTown } from '@deadwood/game-core';
 const world = createWorld(generateTown(seed));
 ```
 
+## Tamanhos
+
+`sizedSeed(seed, size)` acrescenta `.small` ou `.large`; sem sufixo a cidade é média, igual às de antes. Os nove estabelecimentos existem
+sempre. Mudam as casas (2, de 3 a 5, de 8 a 9), as ruas, a praça e o porte dos prédios. Área típica: 4.300, 5.900 e 9.100 tiles.
+
 ## Etapas de `generateTown(seed)`
 
 1. **Projetar construções** (`interiors.ts`, `furniture.ts`, `blueprint.ts`). Cada estabelecimento tem um modelo que sorteia

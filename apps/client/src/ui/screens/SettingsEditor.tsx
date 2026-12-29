@@ -1,7 +1,8 @@
 import { compositionFor, defaultSettings } from '@deadwood/game-data';
-import { SIM, TOWN_EVENT_IDS, type Composition, type FactionId, type GameMode, type MatchSettings, type RoleId } from '@deadwood/shared';
+import { checkSettings } from '@deadwood/game-core';
+import { isShootout, MAP_SIZES, MAX_TEAMS, townSizeFor, minPlayersOf, SIM, TOWN_EVENT_IDS, type Composition, type FactionId, type GameMode, type MatchSettings, type RoleId } from '@deadwood/shared';
 import { useEffect, useRef, useState } from 'react';
-import { t } from '../../i18n';
+import { t, tm } from '../../i18n';
 import { factionClass, FACTION_ICON } from '../colors';
 import { allRoles, eventIcon, roleIcon } from '../content';
 import { Button, Icon, Modal, Segmented, Slider, Stepper, Toggle } from '../kit';
@@ -15,7 +16,7 @@ const LIMITS: Record<keyof Durations, [min: number, max: number, step: number]> 
 };
 export const formatSeconds = (s: number): string => (s < 60 ? t('unit.s', { n: s }) : s % 60 ? t('unit.ms', { m: Math.floor(s / 60), s: s % 60 }) : t('unit.m', { n: s / 60 }));
 const FACTION_KEYS: { faction: FactionId; key: keyof Composition }[] = [{ faction: 'TOWN', key: 'town' }, { faction: 'GANG', key: 'gang' }, { faction: 'NEUTRAL', key: 'neutral' }];
-type Tab = 'mode' | 'time' | 'trial' | 'rules' | 'roles' | 'events';
+type Tab = 'mode' | 'duel' | 'time' | 'trial' | 'rules' | 'roles' | 'events';
 
 /**
  * Edits a local draft and sends it shortly after the last change. The server owns the settings: whatever it
@@ -52,32 +53,61 @@ export function SettingsEditor({ settings, players, editable, onClose }: { setti
   };
   /** Touching any rule leaves the preset. */
   const tweak = (patch: Partial<MatchSettings>) => apply({ ...draft, ...patch, mode: 'custom' });
-  const setMode = (mode: GameMode) => apply(mode === 'custom' ? { ...draft, mode } : { ...defaultSettings(mode), maxPlayers: draft.maxPlayers });
+  const setMode = (mode: GameMode) => apply(mode === 'custom' ? { ...draft, mode } : { ...defaultSettings(mode), maxPlayers: Math.max(minPlayersOf(mode), draft.maxPlayers) });
+  /** A shootout keeps its mode whatever its numbers. */
+  const tune = (patch: Partial<MatchSettings['shootout']>) => apply({ ...draft, shootout: { ...draft.shootout, ...patch } });
+  const duel = isShootout(draft.mode);
+  const tabs: Tab[] = duel ? ['mode', 'duel'] : ['mode', 'time', 'trial', 'rules', 'roles', 'events'];
   const v = draft.voting;
   const r = draft.rules;
+  const least = minPlayersOf(draft.mode);
   const count = Math.max(SIM.MIN_PLAYERS, players);
   const auto = compositionFor({ mode: draft.mode, composition: null }, count) ?? { town: 2, gang: 1, neutral: 1 };
-  const comp = draft.composition ?? auto;
-  const total = comp.town + comp.gang + comp.neutral;
+  const comp = compositionFor(draft, count) ?? auto;
+  const problems = duel ? [] : checkSettings(draft, count);
   const toggleRole = (id: RoleId) => {
     const on = draft.enabledRoles.includes(id);
     const next = on ? draft.enabledRoles.filter((x) => x !== id) : [...draft.enabledRoles, id];
-    if (next.length > 0) tweak({ enabledRoles: next });
+    if (next.length > 0) tweak({ enabledRoles: next, certainRoles: sure(id, 0) });
   };
+  const sure = (id: RoleId, n: number): MatchSettings['certainRoles'] => {
+    const { [id]: _, ...others } = draft.certainRoles;
+    return n > 0 ? { ...others, [id]: n } : others;
+  };
+  const ensure = (id: RoleId, n: number) => tweak({ certainRoles: sure(id, n), enabledRoles: n > 0 && !draft.enabledRoles.includes(id) ? [...draft.enabledRoles, id] : draft.enabledRoles });
 
   return (
     <Modal title={t(editable ? 'set.title' : 'set.titleView')} onClose={onClose} className="modal-lg settings-editor">
       <Segmented
         tabs label={t('set.title')} value={tab} onChange={setTab}
-        options={(['mode', 'time', 'trial', 'rules', 'roles', 'events'] as const).map((x) => ({ value: x, label: t(`set.tab.${x}`) }))}
+        options={tabs.map((x) => ({ value: x, label: t(`set.tab.${x}`) }))}
       />
       <fieldset className="set-body" disabled={!editable}>
         {tab === 'mode' && (
           <>
             <ModeCards value={draft.mode} onChange={setMode} disabled={!editable} />
-            {editable ? <p className="note">{t('set.modeNote')}</p> : null}
-            <Stepper label={t('set.maxPlayers')} value={draft.maxPlayers} min={Math.max(SIM.MIN_PLAYERS, players)} max={SIM.MAX_PLAYERS} disabled={!editable} onChange={(maxPlayers) => apply({ ...draft, maxPlayers })} />
+            {editable ? <p className="note">{t(duel ? 'set.duelNote' : 'set.modeNote')}</p> : null}
+            <Stepper label={t('set.maxPlayers')} value={draft.maxPlayers} min={Math.max(least, players)} max={SIM.MAX_PLAYERS} disabled={!editable} onChange={(maxPlayers) => apply({ ...draft, maxPlayers })} />
+            <div className="field"><span className="label">{t('set.map')}</span>
+              <Segmented label={t('set.map')} value={draft.map} disabled={!editable} options={MAP_SIZES.map((m) => ({ value: m, label: t(`set.map.${m}`) }))} onChange={(map) => apply({ ...draft, map })} />
+              <small className="muted">{draft.map === 'auto' ? t('set.map.auto.hint', { n: Math.max(least, players), size: t(`set.map.${townSizeFor('auto', Math.max(least, players))}`) }) : t(`set.map.${draft.map}.hint`)}</small>
+            </div>
           </>
+        )}
+        {tab === 'duel' && (
+          <div className="grid-2">
+            {draft.mode === 'bang' ? (
+              <div className="field"><span className="label">{t('set.duel.sides')}</span>
+                <Segmented label={t('set.duel.sides')} value={String(draft.shootout.teams)} disabled={!editable} onChange={(v2) => tune({ teams: Number(v2) })}
+                  options={[0, ...Array.from({ length: MAX_TEAMS - 1 }, (_, i) => i + 2)].map((n) => ({ value: String(n), label: n === 0 ? t('set.duel.solo') : String(n) }))} />
+                <small className="muted">{t(draft.shootout.teams === 0 ? 'set.duel.solo.hint' : 'set.duel.teams.hint', { n: draft.shootout.teams })}</small>
+              </div>
+            ) : <p className="note">{t('set.duel.rescue')}</p>}
+            <Stepper label={t('set.duel.lives')} value={draft.shootout.lives} min={1} max={20} disabled={!editable} onChange={(lives) => tune({ lives })} />
+            <Stepper label={t('set.duel.magazine')} value={draft.shootout.magazine} min={1} max={12} disabled={!editable} onChange={(magazine) => tune({ magazine })} />
+            <Stepper label={t('set.duel.minutes')} value={draft.shootout.minutes} min={2} max={20} disabled={!editable} onChange={(minutes) => tune({ minutes })} />
+            <p className="note">{t('set.duel.fixed')}</p>
+          </div>
         )}
         {tab === 'time' && (
           <div className="grid-2">
@@ -117,22 +147,27 @@ export function SettingsEditor({ settings, players, editable, onClose }: { setti
                 {FACTION_KEYS.map(({ faction, key }) => (
                   <div key={key} className={`comp-cell ${factionClass(faction)}`}>
                     <Icon name={FACTION_ICON[faction]} />
-                    <Stepper label={t(`faction.${faction}.name`)} value={comp[key]} min={key === 'neutral' ? 0 : 1} max={key === 'town' ? 11 : 5} disabled={!editable || draft.composition === null} onChange={(n) => tweak({ composition: { ...comp, [key]: n } })} />
+                    <Stepper label={t(`faction.${faction}.name`)} value={comp[key]} min={key === 'gang' ? 1 : 0} max={key === 'town' ? comp.town : Math.min(5, comp[key] + Math.max(0, comp.town - 1))} disabled={!editable || draft.composition === null || key === 'town'} onChange={(n) => tweak({ composition: { ...comp, town: Math.max(1, comp.town), [key]: n } })} />
                   </div>
                 ))}
               </div>
-              {draft.composition && total !== players ? <p className="note note-bad">{t('set.comp.mismatch', { total, players })}</p> : null}
+              <p className="note">{t(draft.composition ? 'set.comp.rest' : 'set.comp.how', { n: count })}</p>
+              {problems.map((p, i) => <p key={i} className="note note-bad" role="alert">{tm(p)}</p>)}
             </section>
-            {FACTION_KEYS.map(({ faction }) => (
+            {FACTION_KEYS.map(({ faction, key }) => (
               <section key={faction} className={`role-pick ${factionClass(faction)}`}>
                 <h3><Icon name={FACTION_ICON[faction]} />{t(`faction.${faction}.name`)}</h3>
                 <div className="role-chips">
                   {allRoles().filter((x) => x.faction === faction).map((x) => {
                     const on = draft.enabledRoles.includes(x.id);
+                    const n = draft.certainRoles[x.id] ?? 0;
                     return (
-                      <button key={x.id} type="button" role="checkbox" aria-checked={on} title={t(x.descKey)} className={`role-chip ${on ? 'on' : ''}`} onClick={() => { sfx('ui_click'); toggleRole(x.id); }}>
-                        <Icon name={roleIcon(x.id)} />{t(x.nameKey)}
-                      </button>
+                      <div key={x.id} className="role-row">
+                        <button type="button" role="checkbox" aria-checked={on} title={t(x.descKey)} className={`role-chip ${on ? 'on' : ''}`} onClick={() => { sfx('ui_click'); toggleRole(x.id); }}>
+                          <Icon name={roleIcon(x.id)} />{t(x.nameKey)}
+                        </button>
+                        <Stepper label={t('set.role.sure', { role: t(x.nameKey) })} value={n} min={0} max={x.unique ? 1 : Math.max(n, comp[key])} disabled={!editable} format={(v2) => t(v2 > 0 ? 'set.role.n' : on ? 'set.role.maybe' : 'set.role.never', { n: v2 })} onChange={(v2) => ensure(x.id, v2)} />
+                      </div>
                     );
                   })}
                 </div>

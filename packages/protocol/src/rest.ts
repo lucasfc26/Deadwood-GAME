@@ -1,4 +1,4 @@
-import type { Appearance, FactionId, Msg, RoleId } from '@deadwood/shared';
+import type { Appearance, FactionId, GameMode, Msg, RoleId } from '@deadwood/shared';
 import { z } from 'zod';
 
 /** REST contracts, prefix /api. Auth: httpOnly cookie session (`dw_session`), also accepted as a Bearer token. */
@@ -47,7 +47,7 @@ export interface ProfileResponse {
   byFaction: { faction: FactionId; matches: number; wins: number }[];
   achievements: { id: string; nameKey: string; descKey: string; icon: string; progress: number; goal: number; unlockedAt: string | null }[];
   challenges: { id: string; text: Msg; progress: number; goal: number; rewardDollars: number; done: boolean }[];
-  history: { matchId: string; playedAt: string; role: RoleId; won: boolean; survived: boolean; players: number; townName: string }[];
+  history: { mode: GameMode; matchId: string; playedAt: string; role: RoleId; won: boolean; survived: boolean; players: number; townName: string }[];
 }
 /**
  * POST /auth/register|login|guest|platform -> AuthResponse; POST /auth/logout; GET /auth/session -> AuthResponse; GET /auth/entry -> AuthEntry

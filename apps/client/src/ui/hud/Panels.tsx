@@ -208,8 +208,10 @@ export function AbilitiesPanel({ onClose }: { onClose: () => void }) {
 
 export function Dock() {
   const toggle = useUi((s) => s.togglePanel);
+  const duel = useMatch((s) => s.shootout !== null);
   const fresh = useMatch((s) => s.freshEvidence.size);
   const items = useMatch((s) => s.self?.inventory.reduce((n, i) => n + i.count, 0) ?? 0);
+  if (duel) return <nav className="dock" aria-label={t('hud.panels')}><IconButton icon="map" label={t('hud.openMap')} tip="left" onClick={() => toggle('map')} /><IconButton icon="gear" label={`${t('menu.settings')} (Esc)`} tip="left" onClick={() => toggle('settings')} /></nav>;
   return (
     <nav className="dock" aria-label={t('hud.panels')}>
       <IconButton icon="notebook" label={`${t('note.title')} (J)`} tip="left" badge={fresh} className={fresh ? 'pulse' : ''} onClick={() => toggle('notebook')} />

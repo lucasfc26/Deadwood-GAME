@@ -22,6 +22,8 @@ export class CommandsService {
   constructor(@Inject(RoomsService) rooms: RoomsService, @Inject(CosmeticsService) cosmetics: CosmeticsService) {
     this.handlers = {
       'player:move': ({ userId }, data) => rooms.matchOf(userId).input(userId, data),
+      'gun:aim': ({ userId }, data) => rooms.matchOf(userId).aim(userId, data),
+      'gun:reload': ({ userId }, data) => rooms.matchOf(userId).command(userId, { type: 'reload', data }),
       'player:interact': ({ userId }, data) => rooms.matchOf(userId).command(userId, { type: 'interact', data }),
       'player:emote': async ({ userId }, data) => {
         rooms.matchOf(userId);
@@ -53,6 +55,7 @@ export class CommandsService {
       'room:settings': ({ userId }, data) => rooms.settings(userId, data),
       'room:kick': ({ userId }, data) => rooms.kick(userId, data.playerId),
       'room:add_bots': ({ userId }, data) => rooms.addBots(userId, data.count),
+      'room:team': ({ userId }, data) => rooms.team(userId, data),
       'room:transfer': ({ userId }, data) => rooms.transfer(userId, data.playerId),
       'room:start': ({ userId }) => rooms.start(userId),
       'room:close': ({ userId }) => rooms.close(userId),

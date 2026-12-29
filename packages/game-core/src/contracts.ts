@@ -2,8 +2,8 @@
  * Seams inside game-core. world/ is owned by the World team, match/ by the Rules team. Both are pure TypeScript:
  * no Node or DOM APIs, no Date.now(), no Math.random().
  */
-import type { AbilityCmd, AccuseCmd, Ack, ChatCmd, GameResult, GameStart, InteractCmd, MoveInput, PhaseInfo, ServerEvent, ServerEvents, Snapshot, VoteCmd } from '@deadwood/protocol';
-import type { Appearance, Area, Level, MatchSettings, PlayerId, TownMap, Vec2, WorldPos } from '@deadwood/shared';
+import type { AbilityCmd, AccuseCmd, Ack, AimInput, ChatCmd, GameResult, GameStart, InteractCmd, MoveInput, PhaseInfo, ServerEvent, ServerEvents, Snapshot, VoteCmd } from '@deadwood/protocol';
+import type { Appearance, Area, Level, MatchSettings, Msg, PlayerId, TownMap, Vec2, WorldPos } from '@deadwood/shared';
 
 // ------------------------------------------------------------------ world (world/index.ts)
 
@@ -40,6 +40,8 @@ export interface MatchPlayerSeed {
   id: PlayerId;
   name: string;
   appearance: Appearance;
+  /** Side asked for in a shootout. */
+  team?: number | null;
 }
 export interface MatchOptions {
   id: string;
@@ -76,6 +78,8 @@ export interface MatchEngine {
   readonly finished: boolean;
   /** Movement intention. Only the latest is kept; unknown players and stale seqs are ignored. */
   input(playerId: PlayerId, input: MoveInput): void;
+  /** The gun. Only the shootout modes have one. */
+  aim?(playerId: PlayerId, input: AimInput): void;
   command(playerId: PlayerId, cmd: MatchCommand): Ack;
   setConnected(playerId: PlayerId, connected: boolean): void;
   /** Advance to `now` (epoch ms), in fixed SIM.TICK_MS steps. Catch-up is capped at 5 steps per call. */
@@ -93,11 +97,21 @@ export interface MatchEngine {
   result(): GameResult | null;
   drainAudit(): AuditEntry[];
 }
+/** A seat played by the server. It is told exactly what a player would be. */
+export interface BotMind {
+  readonly id: PlayerId;
+  receive(message: Outbound): void;
+  /** Every BOT_THINK_MS. */
+  think(snapshot: Snapshot): void;
+  /** On every step in between, to stay on its path. */
+  steer(at: WorldPos): void;
+}
 export type MatchCommand =
   | { type: 'interact'; data: InteractCmd }
   | { type: 'ability'; data: AbilityCmd }
   | { type: 'accuse'; data: AccuseCmd }
   | { type: 'rest'; data: { nonce: string } }
+  | { type: 'reload'; data: { nonce: string } }
   | { type: 'vote'; data: VoteCmd }
   | { type: 'chat'; data: ChatCmd }
   | { type: 'share_evidence'; data: { nonce: string; evidenceId: string } }
@@ -106,6 +120,6 @@ export type MatchCommand =
 export type CreateMatch = (opts: MatchOptions) => MatchEngine;
 
 /** Returns i18n errors for host-edited settings; [] = valid for this many players. */
-export type ValidateSettings = (settings: MatchSettings, playerCount: number) => { key: string; params?: Record<string, string | number> }[];
+export type ValidateSettings = (settings: MatchSettings, playerCount: number) => Msg[];
 
 export type { Level };

@@ -108,6 +108,9 @@ export class DeadwoodMatch implements MatchEngine {
           shareEvidence(m, p, rec);
           break;
         }
+        case 'reload':
+          fail('error.not_now');
+          break;
         case 'emote':
           emote(m, p, cmd.data.cosmeticId);
           break;

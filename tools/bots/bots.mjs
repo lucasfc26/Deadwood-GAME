@@ -53,6 +53,10 @@ if (args.help || (!args.create && !args.room)) {
   console.log(HELP);
   process.exit(args.help ? 0 : 1);
 }
+if (['bang', 'rescue'].includes(args.mode)) {
+  console.error('Estes bots só jogam os modos de história. No Bang Bang e no Rescue, use "Adicionar bot" dentro da sala.');
+  process.exit(1);
+}
 const COUNT = Math.min(12, Math.max(1, Number(args.count ?? (args.create ? 12 : 5))));
 const HUMANS = Number(args.humans);
 const GAMES = Number(args.games);

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import { BOT_NAMES, defaultSettings, randomAppearance } from '@deadwood/game-data';
-import type { ChatMessage, CreateRoomCmd, JoinRoomCmd, RoomSettingsCmd, RoomState, RoomSummary } from '@deadwood/protocol';
-import { Rng, SIM, type MatchSettings, type PlayerId } from '@deadwood/shared';
+import type { ChatMessage, CreateRoomCmd, JoinRoomCmd, RoomSettingsCmd, RoomState, RoomSummary, TeamCmd } from '@deadwood/protocol';
+import { Rng, isShootout, minPlayersOf, teamsOf, type MatchSettings, type PlayerId } from '@deadwood/shared';
 import { AccountsService } from '../accounts/accounts.service.js';
 import { hashPassword, verifyPassword } from '../auth/passwords.js';
 import { ThrottleService } from '../auth/throttle.service.js';
@@ -170,7 +170,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     const connected = this.connections.get(userId) !== undefined;
     return {
       id: userId, name: user.displayName, level: levelProgress(user.xp).level, appearance: user.appearance, ready: false, connected,
-      synced: connected, disconnectedAt: connected ? null : Date.now(), platformId: user.platformId, isBot: false,
+      synced: connected, disconnectedAt: connected ? null : Date.now(), platformId: user.platformId, isBot: false, team: null,
     };
   }
   private enter(room: Room, member: Member): void {
@@ -227,6 +227,8 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     this.assertLobby(room);
     if (settings.maxPlayers < room.members.size) throw new AppError(409, 'room.too_many_players', { players: room.members.size });
     room.settings = settings;
+    const teams = teamsOf(settings.mode, settings.shootout);
+    for (const m of room.members.values()) if (m.team !== null && m.team >= teams) m.team = null;
     this.changed(room);
   }
   kick(userId: PlayerId, targetId: PlayerId): void {
@@ -252,9 +254,19 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
       // A UUID like any account: finished matches are stored with it, linked to nobody.
       const id = randomUUID();
       room.members.set(id, {
-        id, name, level: 1, appearance: randomAppearance(rng), ready: true, connected: true, synced: false, disconnectedAt: null, platformId: null, isBot: true,
+        id, name, level: 1, appearance: randomAppearance(rng), ready: true, connected: true, synced: false, disconnectedAt: null, platformId: null, isBot: true, team: null,
       });
     }
+    this.changed(room);
+  }
+  /** Everybody picks their own side; the host may also move the others. */
+  team(userId: PlayerId, { playerId, team }: TeamCmd): void {
+    const room = playerId === userId ? this.roomOf(userId) : this.hosted(userId);
+    this.assertLobby(room);
+    const member = room.members.get(playerId);
+    if (!member) throw new AppError(404, 'room.unknown_player');
+    if (team !== null && team >= teamsOf(room.settings.mode, room.settings.shootout)) throw new AppError(409, 'room.no_such_team');
+    member.team = team;
     this.changed(room);
   }
   transfer(userId: PlayerId, targetId: PlayerId): void {
@@ -290,16 +302,21 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     const room = this.hosted(userId);
     this.assertLobby(room);
     const present = [...room.members.values()].filter((m) => m.connected);
-    if (present.length < SIM.MIN_PLAYERS) throw new AppError(409, 'room.not_enough_players', { min: SIM.MIN_PLAYERS });
+    const min = minPlayersOf(room.settings.mode);
+    if (present.length < min) throw new AppError(409, 'room.not_enough_players', { min });
     const waiting = present.filter((m) => !m.ready && m.id !== room.hostId);
     if (waiting.length > 0) throw new AppError(409, 'room.not_ready', { count: waiting.length, names: waiting.map((m) => m.name).join(', ') });
     this.assertPlayable(room.settings, present.length);
+    const { mode, shootout } = room.settings;
+    const sides = isShootout(mode) ? teamsOf(mode, shootout) : 0;
+    const taken = new Set(present.flatMap((m) => (m.team === null ? [] : [m.team])));
+    if (sides - taken.size > present.filter((m) => m.team === null).length) throw new AppError(409, 'room.empty_team');
 
     // Whoever is offline right now does not get a seat; tell the others nothing they cannot see in room:state.
     for (const m of [...room.members.values()]) if (!m.connected) this.remove(room, m.id);
     const match = this.game.start({
       roomCode: room.code, roomName: room.name, settings: room.settings, sink: this.sinkFor(room),
-      players: present.map(({ id, name, appearance, platformId, isBot }) => ({ id, name, appearance, platformId, isBot })),
+      players: present.map(({ id, name, appearance, platformId, isBot, team }) => ({ id, name, appearance, platformId, isBot, team })),
       onFinished: (result) => {
         room.match = null;
         room.lastResult = result;

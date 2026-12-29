@@ -28,6 +28,7 @@ export function Chat({ inputRef, docked }: { inputRef: React.RefObject<HTMLInput
   const self = useMatch((s) => s.self);
   const trial = useMatch((s) => s.trial);
   const settings = useMatch((s) => s.settings);
+  const duel = useMatch((s) => s.shootout !== null);
   const pinned = useSettings((s) => s.chatOpen);
   const update = useSettings((s) => s.update);
   const channels = useMemo(() => usableChannels({ phase, self, trial, settings }), [phase, self, trial, settings]);
@@ -55,12 +56,12 @@ export function Chat({ inputRef, docked }: { inputRef: React.RefObject<HTMLInput
     <section className={`chat ${docked ? 'chat-docked' : ''}`} aria-label={t('chat.title')}>
       <header className="chat-head">
         {channels.length > 1 && channel ? (
-          <Segmented tabs label={t('chat.channel')} value={channel} onChange={setPicked} options={channels.map((c) => ({ value: c, label: t(`chat.${c}`), icon: CHANNEL_ICON[c] }))} />
+          <Segmented tabs label={t('chat.channel')} value={channel} onChange={setPicked} options={channels.map((c) => ({ value: c, label: t(duel && c === 'gang' ? 'chat.team' : `chat.${c}`), icon: CHANNEL_ICON[c] }))} />
         ) : <span className="chat-title"><Icon name={CHANNEL_ICON[channel ?? 'near']} />{t(channel ? `chat.${channel}` : 'chat.title')}</span>}
         {docked ? null : <IconButton icon="down" label={t('chat.close')} sound="ui_close" onClick={() => update({ chatOpen: false })} />}
       </header>
       <ChatLog messages={chat} empty={t(self?.alive === false ? 'chat.deadEmpty' : docked ? 'chat.trialEmpty' : 'chat.none')} author={(m) => <Author m={m} />} />
-      {channel ? <ChatInput channel={channel} placeholder={t(`chat.say.${channel}`)} inputRef={inputRef} onLeave={() => inputRef.current?.blur()} /> : <p className="chat-empty">{t('chat.closed')}</p>}
+      {channel ? <ChatInput channel={channel} placeholder={t(duel && channel === 'gang' ? 'chat.say.team' : `chat.say.${channel}`)} inputRef={inputRef} onLeave={() => inputRef.current?.blur()} /> : <p className="chat-empty">{t('chat.closed')}</p>}
     </section>
   );
 }
