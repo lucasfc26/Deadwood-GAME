@@ -141,6 +141,8 @@ export class Skeleton {
   readonly world: THREE.Matrix4[] = BONES.map(() => new THREE.Matrix4());
   private readonly tmp = new THREE.Matrix4();
   private readonly tmp2 = new THREE.Matrix4();
+  /** How far an arm may be drawn out beyond its length. */
+  armStretch = 1.1;
   constructor(readonly rest: Rest) {}
 
   private child(bone: BoneName, parent: BoneName, e: Euler, dx = 0, dy = 0, dz = 0, s: V3s = ONE): void {
@@ -153,13 +155,13 @@ export class Skeleton {
   }
 
   /** Limb from `from` to `to`; bends towards `pole`. `back` = -1 when the joint bends backwards (elbows). */
-  private limb(up: BoneName, low: BoneName, from: THREE.Vector3, to: THREE.Vector3, pole: THREE.Vector3, a: number, b: number, back: 1 | -1): THREE.Vector3 {
+  private limb(up: BoneName, low: BoneName, from: THREE.Vector3, to: THREE.Vector3, pole: THREE.Vector3, a: number, b: number, back: 1 | -1, most = 1.1): THREE.Vector3 {
     const dir = to.clone().sub(from);
     let d = dir.length();
     dir.divideScalar(d || 1);
     const max = (a + b) * 0.999;
     let k = 1;
-    if (d > max) { k = Math.min(1.1, d / max); d = Math.min(d, max * k); }
+    if (d > max) { k = Math.min(most, d / max); d = Math.min(d, max * k); }
     const A = a * k, C = b * k;
     d = Math.max(d, Math.abs(A - C) + 0.005);
     const ca = THREE.MathUtils.clamp((A * A + d * d - C * C) / (2 * A * d), -1, 1);
@@ -208,7 +210,7 @@ export class Skeleton {
       const L = r.upper + r.fore;
       const to = new THREE.Vector3(j[up].x - j.chest.x + s * a.x * L, j[up].y - j.chest.y + a.lift + a.y * L, a.z * L).applyMatrix4(chest);
       const pole = new THREE.Vector3(s * a.ex, a.ey, a.ez).transformDirection(chest);
-      const end = this.limb(up, low, sh, to, pole, r.upper, r.fore, -1);
+      const end = this.limb(up, low, sh, to, pole, r.upper, r.fore, -1, this.armStretch);
       const h = W[B[hand]] as THREE.Matrix4;
       h.copy(W[B[low]] as THREE.Matrix4).setPosition(ZERO);
       this.tmp.makeRotationFromEuler(new THREE.Euler(a.rx * D, s * a.ry * D, s * a.rz * D, 'YXZ'));
@@ -242,15 +244,18 @@ export class Skeleton {
   }
 
   /** Writes 3x4 row-major skin matrices (world * inverse rest), optionally pre-multiplied, into a float texture row. */
-  write(out: Float32Array, row: number, pre: THREE.Matrix4 | null): void {
+  write(out: Float32Array, row: number, pre: THREE.Matrix4 | null, headless = false): void {
     for (let i = 0; i < BONE_COUNT; i++) {
       this.tmp.multiplyMatrices(this.world[i] as THREE.Matrix4, this.rest.inverse[i] as THREE.Matrix4);
       if (pre) this.tmp.premultiply(pre);
+      // The whole head shrinks to a point inside the collar.
+      if (headless && HEAD.has(i)) { this.tmp2.copy(this.world[B.neck] as THREE.Matrix4); if (pre) this.tmp2.premultiply(pre); const q = this.tmp2.elements; this.tmp.makeScale(0, 0, 0).setPosition(q[12]!, q[13]! - 0.03, q[14]!); }
       const e = this.tmp.elements;
       const o = (row * BONE_COUNT + i) * 12;
       for (let k = 0; k < 3; k++) for (let c = 0; c < 4; c++) out[o + k * 4 + c] = e[c * 4 + k] as number;
     }
   }
 }
+const HEAD: ReadonlySet<number> = new Set((['head', 'hat', 'jaw', 'mouth', 'browL', 'browR', 'lidL', 'lidR', 'eyeL', 'eyeR', 'hair', 'beard'] as const).map((n) => B[n]));
 type V3s = readonly [number, number, number];
 const ONE: V3s = [1, 1, 1];

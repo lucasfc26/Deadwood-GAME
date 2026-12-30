@@ -13,6 +13,7 @@ import { Boom, FOV, type Eyes } from './camera';
 import type { LookControls } from './controls';
 import { Effects } from './effects';
 import { Overlay } from './overlay';
+import { Hands, LOAD_SCALE } from './hands';
 import { People, Person, yawFrom, yawOf } from './people';
 import { Reach } from './reach';
 
@@ -274,16 +275,17 @@ export class LiveSession {
 
     // Whoever is far from the court watches it from above its floor.
     const { center } = this.world.map.trial, court = this.inTrial && this.isGhost ? this.world.buildingAt({ ...center, level: 0 }) : null, away = court !== null && court !== this.buildingId;
-    const indoors = this.buildingId !== null, seat = this.rest?.kind === 'seat' && !predictor.moving, tall = me.body?.height ?? 1.55;
+    const indoors = this.buildingId !== null, seat = this.rest?.kind === 'seat' && !predictor.moving, first = this.eyes === 'first' && !away, tall = me.body?.height ?? 1.55, sight = me.body?.eyes ?? 1;
     const view = away ? { ...center, level: 0 as const, buildingId: court } : { ...this.pos, buildingId: this.buildingId };
     this.boom.update(dt, away ? 'third' : this.eyes, away
       ? { x: center.x, y: center.y, z: 0, level: 0, head: 1.3, indoors: true, stride: 0, reach: 4 }
-      : { x: this.pos.x + this.stance.x, y: this.pos.y + this.stance.y, z: this.pos.level * STOREY + this.stance.rise, level: this.pos.level, head: tall * (seat ? 0.68 : this.rest?.kind === 'hide' ? 0.6 : 0.9), indoors, stride: predictor.moving ? me.speed / SIM.WALK_SPEED : 0 }, controls.yaw, controls.pitch, options.reducedMotion);
+      : { x: this.pos.x + this.stance.x, y: this.pos.y + this.stance.y, z: this.pos.level * STOREY + this.stance.rise, level: this.pos.level, head: first && this.rest?.kind !== 'hide' ? sight - (seat ? 0.14 : 0) : tall * (seat ? 0.68 : this.rest?.kind === 'hide' ? 0.6 : 0.9), indoors, stride: predictor.moving ? me.speed / SIM.WALK_SPEED : 0 }, controls.yaw, controls.pitch, options.reducedMotion);
     this.stepGun(); this.moveLocal(dt, lastX, lastY);
     const { eye, dir } = this.boom;
 
+    const own = this.eyes === 'first' && !away; if (own) this.showSelf(dt); else me.own = null;
     const inside = (a: Person): boolean => this.world.isIndoors(a);
-    people.update(dt, now, this.clock, this.time, inside, this.inPlainView, this.onStep, !away && (this.eyes === 'first' || this.boom.cramped), this.eyes === 'third' && !away ? this.boom.eye : null);
+    people.update(dt, now, this.clock, this.time, inside, this.inPlainView, this.onStep, !away && !own && this.boom.cramped, this.eyes === 'third' && !away ? this.boom.eye : null);
     this.effects.amount = { low: 0.4, medium: 0.7, high: 1 }[options.quality] * (options.reducedMotion ? 0.5 : 1);
     const lights = this.effects.update(dt, this.time, this.serverNow(), view, eye, dir);
     for (const a of [me, ...people.visible()]) this.aura(a, dt / 1000);
@@ -294,7 +296,6 @@ export class LiveSession {
 
     const g = this.mood.grade, aiming = this.aimFrom !== null, half = aiming ? spreadAt(this.serverNow() - this.aimFrom!) : 0, zoom = aiming ? 1 - 0.16 * (1 - Math.min(1, half / 0.6)) : 1;
     this.fov += ((away ? FOV.third : FOV[this.eyes]) * zoom - this.fov) * Math.min(1, dt / 110);
-    if (this.eyes === 'first' && !away) this.hands(dt);
     this.kick *= Math.exp(-dt / 90);
     const shake = options.reducedMotion ? 0 : this.effects.shake * 0.035, open = this.isGhost || this.inTrial || this.phase?.phase === 'FINISHED';
     const mark = this.lead ? this.guide.item(this.lead.itemId) : null;
@@ -314,18 +315,18 @@ export class LiveSession {
   private fov: number = FOV.third;
   private readonly lampLit = (x: number, y: number): boolean => { const c = this.phase?.crisis; return c?.kind !== 'lights' || c.sites.some((s) => s.done >= s.need && Math.hypot(s.item.x - x, s.item.y - y) < 0.6); };
 
-  /** What one sees of oneself: the gun, or whatever is being carried. */
-  private hands(dt: number): void {
-    const { eye, dir } = this.boom, up = this.aimFrom !== null; this.raise += ((up ? 1 : 0) - this.raise) * Math.min(1, dt / 90);
-    const s = Math.sin(this.controls.yaw), c = Math.cos(this.controls.yaw), put = (kind: Parameters<LiveTown['item']>[0], ahead: number, right: number, down: number, scale: number): void => {
-      // Down, as the head sees it, whichever way it is tilted.
-      const h = Math.hypot(dir.x, dir.y), z = dir.z;
-      this.town.item(kind, eye[0] + dir.x * ahead - c * right + s * z * down, eye[2] + dir.y * ahead + s * right + c * z * down, eye[1] + z * ahead - h * down, this.controls.yaw, scale);
-    };
-    if (this.arena && !this.isGhost && this.gun) put('revolver', 0.46 - this.kick * 0.08, 0.17 - 0.09 * this.raise, 0.24 - 0.08 * this.raise - this.kick * 0.04, 0.85);
-    else if (this.carrying) { const k = this.carrying === 'body' ? 'bundle' : HANDS[this.carrying] ?? 'sack'; put(k, k === 'bundle' ? 0.7 : 0.6, k === 'bundle' ? 0 : 0.2, k === 'bundle' ? 0.62 : 0.5, 0.8); }
+  /** What one sees of oneself: legs, chest, arms, and what they hold. */
+  private readonly hands = new Hands();
+  private showSelf(dt: number): void {
+    const me = this.people.local, { controls, predictor: p } = this, now = this.serverNow(), armed = this.arena !== undefined && !this.isGhost && this.gun !== undefined, a = me.anim;
+    const item = this.carrying ? (this.carrying === 'body' ? 'bundle' as const : HANDS[this.carrying] ?? 'sack') : null;
+    me.own = this.hands.update(dt, {
+      eye: this.boom.eye, yaw: controls.yaw, pitch: controls.pitch, heading: p.moving && me.speed > 0.35 ? yawOf(p.steering.dx, p.steering.dy) : null, pace: me.speed / SIM.WALK_SPEED,
+      seated: me.rest === 'seat' && this.rest ? yawFrom(this.rest.facing) : null, item, armed, aiming: this.aimFrom !== null, reloading: Math.max(0, (this.gun?.reloadUntil ?? 0) - now),
+      busy: a === 'interact' || a === 'open_door' || a === 'inspect' || this.busyUntil > now, acting: a === 'celebrate' || a === 'hit' || a === 'death', gesture: a === 'vote' ? 'point' : a === 'talk' ? 'talk' : null, kick: this.kick, calm: this.options.reducedMotion,
+    });
+    if (item && !armed) this.town.item(item, this.hands.load.x, this.hands.load.y, this.hands.load.z, controls.yaw, LOAD_SCALE);
   }
-  private raise = 0;
 
   private moveLocal(dt: number, lastX: number, lastY: number): void {
     const a = this.people.local, p = this.predictor, moved = Math.hypot(this.pos.x - lastX, this.pos.y - lastY), speed = dt > 0 && moved < 1 ? (moved / dt) * 1000 : 0;
@@ -334,7 +335,7 @@ export class LiveSession {
     const carry = this.serverAnim === 'carry', s = p.steering;
     if (p.moving) { a.yaw = yawOf(s.dx, s.dy); this.stoppedFor = 0; } else { this.stoppedFor += dt; if (this.rest) a.yaw = yawFrom(this.rest.facing); else if (this.stoppedFor > 450) a.yaw = yawFrom(this.serverFacing); }
     if (this.stance.riding) { a.speed = SIM.WALK_SPEED; a.anim = carry ? 'carry' : 'walk'; return; }
-    const still = this.aimFrom !== null ? 'vote' : this.serverAnim === 'walk' ? 'idle' : this.serverAnim;
+    const still = this.aimFrom !== null ? (this.eyes === 'first' ? 'idle' : 'vote') : this.serverAnim === 'walk' ? 'idle' : this.serverAnim;
     a.anim = p.moving && a.speed > 0.35 ? (carry ? 'carry' : 'walk') : still;
   }
   private updatePlace(): void {

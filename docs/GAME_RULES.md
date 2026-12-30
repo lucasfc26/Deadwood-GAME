@@ -270,6 +270,6 @@ O anfitrião escolhe, na aba **Modo**, a visão de todos na sala:
 
 - **Isométrica (padrão):** a cidade vista de cima. A distância é a mesma para todos. Com "Cada um escolhe a distância", a roda do mouse volta a funcionar.
 - **Terceira pessoa:** a câmera fica atrás do personagem.
-- **Primeira pessoa:** pelos olhos do personagem.
+- **Primeira pessoa:** pelos olhos do personagem. Você vê os próprios braços, tronco e pernas, e as mãos seguram a arma ou o que estiver carregando.
 
 Nas duas últimas, o mouse gira a visão, W anda para onde se olha e Esc solta o mouse.

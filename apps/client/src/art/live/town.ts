@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { STOREY, type Appearance, type Level, type Prop, type TownMap } from '@deadwood/shared';
-import type { LiveFrame, LiveItem, LiveStats, LiveTown } from '../../contracts';
+import type { LiveFrame, LiveItem, LiveStats, LiveTown, OwnBody } from '../../contracts';
 import { buildExterior, lookOf } from '../buildings/exterior';
 import { buildBackWalls, buildFloor, buildInnerDoors, buildPartitions } from '../buildings/interior';
 import { facePoint, planBuildings } from '../buildings/plan';
@@ -368,6 +368,7 @@ class Town implements LiveTown {
       if (b.alpha <= 0.01) continue;
       b.step(f.dtMs / 1000);
       const d = Math.hypot(b.x - eye.pos.x, b.y - eye.pos.z);
+      if (b.own && !b.hidden) { const q = b.dress(0, false); tris += q.tris; drawn++; order.push([0, [q.mesh]]); if (b.own.gun) order.push([0, [this.gunInHand(b, b.own.gun)]]); continue; }
       if (b.hidden || !eye.sees(b.x, b.z + 0.8, b.y, 1.1) || (eye.cull && !(b.indoors && f.buildingId) && eye.screen.hides(b.x, b.y, b.z + 0.8, 0.9))) { skipped++; continue; }
       const q = b.dress(d, eye.lod); tris += q.tris; drawn++; order.push([d, [q.mesh]]);
     }
@@ -382,6 +383,19 @@ class Town implements LiveTown {
     Object.assign(this.stats, { calls: r.info.render.calls, triangles: tris, drawn, skipped });
   }
 
+  /** The player's own gun tilts with the look; everybody else's lies level. */
+  private gunInHand(b: Body, g: NonNullable<OwnBody['gun']>): THREE.Mesh {
+    let own = this.ownGun;
+    if (!own) {
+      const geometry = buildItem('revolver'), uGrip = { value: new THREE.Matrix4() };
+      const mats = [false, true].map((indoors) => this.material({ grip: true, indoors }, false, { uGrip, uTint: { value: new THREE.Vector4(0, 0, 0, 0) }, uAlpha: { value: 1 } }));
+      const mesh = new THREE.Mesh(geometry, mats[0]); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; own = this.ownGun = { mesh, mats, at: uGrip.value };
+    }
+    own.at.makeRotationFromEuler(new THREE.Euler(-g.pitch, g.yaw, 0, 'YXZ')).scale(new THREE.Vector3(g.scale, g.scale, g.scale)).setPosition(g.x, g.z, g.y);
+    own.mesh.material = own.mats[b.indoors ? 1 : 0]!; return own.mesh;
+  }
+  private ownGun: { mesh: THREE.Mesh; mats: THREE.RawShaderMaterial[]; at: THREE.Matrix4 } | null = null;
+
   project(x: number, y: number, z: number, out: { x: number; y: number }): boolean {
     const m = this.vp.elements, w = m[3]! * x + m[7]! * z + m[11]! * y + m[15]!;
     const px = m[0]! * x + m[4]! * z + m[8]! * y + m[12]!, py = m[1]! * x + m[5]! * z + m[9]! * y + m[13]!, k = 1 / Math.max(0.05, Math.abs(w));
@@ -390,6 +404,7 @@ class Town implements LiveTown {
   }
 
   dispose(): void {
+    if (this.ownGun) { this.ownGun.mesh.geometry.dispose(); for (const m of this.ownGun.mats) m.dispose(); }
     for (const b of this.bodies) b.dispose(); for (const m of this.models) m.dispose(); for (const o of this.outfits.values()) { o.fine.dispose(); o.coarse.dispose(); }
     for (const m of this.mats.values()) m.dispose(); for (const t of [this.sunMap, this.topMap]) { t?.depthTexture?.dispose(); t?.dispose(); } this.picture?.town.dispose(); this.picture?.desert.dispose();
     this.outline.geometry?.dispose(); this.lib.dispose(); this.sheet.dispose(); this.sprites.dispose(); this.caster.dispose(); this.decals.canvas.width = this.decals.canvas.height = 1; this.engine.dispose();

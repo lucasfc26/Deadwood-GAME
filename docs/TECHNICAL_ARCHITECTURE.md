@@ -85,3 +85,6 @@ O que mantém o quadro leve, em `art/live`:
 
 Medido de dia, 1280x800, RTX 5060, cidade `dev-town-3`: de 6,34 milhões para cerca de 0,5 milhão de triângulos e de 729 para 140 a 216
 chamadas por quadro. A visão de cima não foi alterada em desempenho.
+
+**Corpo em primeira pessoa:** `game/live/hands.ts` decide onde as mãos e as pernas devem estar (`OwnBody`), e `art/live/body.ts` leva o esqueleto
+até lá, sem a cabeça. É o mesmo modelo que os outros veem; só a pose é própria. Os outros jogadores não recebem nada disso.

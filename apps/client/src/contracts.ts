@@ -106,6 +106,22 @@ export interface LiveSprites {
   line(a: readonly [number, number, number], b: readonly [number, number, number], width: number, color: number, alpha: number, glow?: boolean): void;
 }
 /** Somebody standing in a live town. */
+/** Where a wrist wants to be, in the world; `weight` 0 leaves it to the clip. */
+export interface Reach { x: number; y: number; z: number; weight: number; fist: number }
+/** The body as its owner sees it: without a head, turned with the look, with hands that hold what they should. */
+export interface OwnBody {
+  yaw: number;
+  /** How far the body stands behind the eyes. */
+  back: number;
+  /** 0 looking ahead, 1 looking at one's boots. */
+  down: number;
+  /** Turn of the legs against the chest, radians. */
+  legs: number;
+  backwards: boolean;
+  left: Reach;
+  right: Reach;
+  gun: { x: number; y: number; z: number; yaw: number; pitch: number; scale: number } | null;
+}
 export interface LiveBody {
   x: number;
   y: number;
@@ -119,6 +135,9 @@ export interface LiveBody {
   hidden: boolean;
   /** Top of the head, in world units. */
   readonly height: number;
+  /** Height of the eyes. */
+  readonly eyes: number;
+  own: OwnBody | null;
   /** `rate`: speed of the clip. `atEnd` skips to its last frame. */
   play(anim: AnimId, rate: number, atEnd?: boolean): void;
 }

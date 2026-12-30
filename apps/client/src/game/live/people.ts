@@ -1,6 +1,6 @@
 import type { ActorView, BodyView, FootprintView, PublicPlayer, Snapshot } from '@deadwood/protocol';
 import { STOREY, vectorFromFacing, type AnimId, type Appearance, type Facing, type Level } from '@deadwood/shared';
-import type { LiveBody, LiveItem, LiveTown } from '../../contracts';
+import type { LiveBody, LiveItem, LiveTown, OwnBody } from '../../contracts';
 import { CARRY_CLIP, GUN_Z, HELD, PACE, STRANGER, WALK_CLIP } from '../scene/looks';
 import { ActorTrack, newPose, type ServerClock } from '../sim/interpolation';
 import type { Seats } from '../sim/stance';
@@ -32,6 +32,8 @@ export class Person {
   rest: ActorView['rest'];
   aim: number | undefined;
   shield = false;
+  /** Set while the camera looks through this person's eyes. */
+  own: OwnBody | null = null;
   targetable = false;
   hovered = false;
   private dressed = '';
@@ -49,18 +51,20 @@ export class Person {
 
   place(town: LiveTown, dtMs: number, time: number, indoors: boolean, hidden: boolean): void {
     const b = this.body; if (!b) return;
-    const ghost = this.seen === 'ghost', dark = this.seen === 'silhouette', lift = ghost ? 0.12 + 0.05 * Math.sin(time * 1.9 + this.x) : 0;
+    const ghost = this.seen === 'ghost', dark = this.seen === 'silhouette', { own } = this, lift = ghost && !own ? 0.12 + 0.05 * Math.sin(time * 1.9 + this.x) : 0;
     b.x = this.x; b.y = this.y; b.z = this.z + lift; b.look = ghost ? 'ghost' : dark ? 'dark' : 'clear'; b.indoors = indoors; b.hidden = hidden;
     // People turn round; they do not snap from one of eight directions to the next.
     const to = this.aim === undefined ? this.yaw : yawOf(Math.cos(this.aim), Math.sin(this.aim));
     b.yaw = this.turned ? wrap(b.yaw + wrap(to - b.yaw) * (1 - Math.exp(-dtMs / 70))) : to; this.turned = true;
+    b.own = own; if (own) b.yaw = own.yaw;
     b.alpha = this.alpha * (1 - this.tuck) * (this.shield && !ghost ? 0.55 + 0.3 * Math.sin(time * 14) : 1);
     const rate = this.anim === 'walk' ? Math.max(0.5, Math.min(1.6, this.speed / WALK_CLIP)) : this.anim === 'carry' ? (this.speed > 0.4 ? this.speed / CARRY_CLIP : 0) : 1;
-    b.play(this.anim, rate);
+    b.play(this.anim, own?.backwards && this.anim !== 'idle' ? -rate : rate);
     if (b.alpha < 0.05 || hidden) return;
     if (!this.rest) town.sprites.add('dot', this.x, this.y, this.z + 0.02, 0.62, 0x140c0a, 0.85 * b.alpha * (ghost ? 0.25 : 1), { flat: true });
     const mark = this.targetable ? 0xff6a4a : this.hovered ? 0xffe9b0 : this.ally ? 0xd8483c : 0;
     if (mark) town.sprites.add('ring', this.x, this.y, this.z + 0.03, this.targetable || this.hovered ? 0.6 : 0.45, mark, 0.9 * this.alpha, { flat: true, glow: true });
+    if (own) return;
     if (this.carrying && !dark) {
       const k: LiveItem = HELD[this.carrying] ?? 'sack', big = k === 'bundle', s = Math.sin(b.yaw), c = Math.cos(b.yaw);
       town.item(k, this.x + s * (big ? 0.05 : 0.34), this.y + c * (big ? 0.05 : 0.34), b.z + (big ? 1.02 : 0.5), b.yaw, 1);

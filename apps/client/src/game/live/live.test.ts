@@ -4,6 +4,7 @@ import { CameraRig } from '../scene/camera';
 import { ViewTransform } from '../gfx/view';
 import { Boom } from './camera';
 import { heading, wrap } from './controls';
+import { Hands, type HandsInput } from './hands';
 import { yawFrom, yawOf } from './people';
 
 describe('walking where one looks', () => {
@@ -42,4 +43,28 @@ describe('distance chosen by the room', () => {
     expect(make(1, 1.6, -900)).toBeCloseTo(make(1, 0.6, 900), 3);
     expect(make(null, 1.6, 0)).toBeGreaterThan(make(null, 0.6, 0));
   });
+});
+
+describe('the own body in first person', () => {
+  const still: HandsInput = { eye: [0, 1, 0], yaw: 0, pitch: 0, heading: null, pace: 0, seated: null, item: null, armed: false, aiming: false, reloading: 0, busy: false, acting: false, gesture: null, kick: 0, calm: false };
+  const settle = (o: Partial<HandsInput>, h = new Hands()) => { for (let i = 0; i < 120; i++) h.update(16, { ...still, ...o }); return h.own; };
+  it('steps sideways and backwards without turning the chest', () => {
+    expect(settle({ heading: Math.PI / 2, pace: 1 })).toMatchObject({ yaw: 0, backwards: false });
+    expect(settle({ heading: Math.PI / 2, pace: 1 }).legs).toBeCloseTo(1.1);
+    const back = settle({ heading: Math.PI, pace: 1 });
+    expect(back.backwards).toBe(true); expect(back.legs).toBeCloseTo(0);
+  });
+  it('holds the gun, with the second hand joining to aim', () => {
+    const near = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+    const low = settle({ armed: true });
+    expect(near(low.right, low.gun!)).toBeLessThan(0.16); expect(near(low.left, low.gun!)).toBeGreaterThan(0.25);
+    const up = settle({ armed: true, aiming: true });
+    expect(near(up.left, up.gun!)).toBeLessThan(0.2); expect(up.gun!.z).toBeGreaterThan(low.gun!.z);
+    expect(settle({}).gun).toBeNull();
+  });
+  it('takes a crate with both hands and leaves the arms to the clip when sitting', () => {
+    const o = settle({ item: 'crate' }); expect([o.left.weight, o.right.weight]).toEqual([1, 1]); expect(Math.abs(o.left.x - o.right.x)).toBeCloseTo(0.33, 1);
+    expect(settle({ seated: 2 }).left.weight).toBeLessThan(0.01); expect(settle({ seated: 2 }).yaw).toBeCloseTo(2);
+  });
+  it('lets the arms hang when looking at the boots', () => { expect(settle({ pitch: -1.3 }).left.weight).toBeLessThan(0.01); });
 });

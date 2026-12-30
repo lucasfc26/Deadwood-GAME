@@ -5,7 +5,7 @@ const MOVE: Record<string, readonly [number, number]> = { KeyW: [0, 1], ArrowUp:
 const TURN: Record<string, number> = { ArrowLeft: 1, ArrowRight: -1 };
 /** Radians per pixel at sensitivity 1. */
 const PER_PIXEL = 0.0024;
-const UP = 1.15, DOWN = -1.2;
+const UP = 1.15, DOWN = -1.45;
 
 /** Changes an angle by a step, staying within -PI..PI. */
 export const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));

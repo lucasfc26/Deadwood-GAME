@@ -10,15 +10,15 @@ const SKIN = `in vec4 aBone; in vec4 aWgt; uniform sampler2D uBones;
 mat4 boneAt(int b){ int x=b*3; return transpose(mat4(texelFetch(uBones,ivec2(x,0),0),texelFetch(uBones,ivec2(x+1,0),0),texelFetch(uBones,ivec2(x+2,0),0),vec4(0.,0.,0.,1.))); }
 `;
 
-export interface LiveVariant { skin?: boolean; indoors?: boolean; ground?: boolean; glass?: boolean }
+export interface LiveVariant { skin?: boolean; indoors?: boolean; ground?: boolean; glass?: boolean; grip?: boolean }
 
 export const liveVertex = (v: LiveVariant): string => `${HEAD}
-in vec3 position; in vec4 normal; in vec2 uv; in vec4 aCol; in vec4 aPar; ${v.skin ? SKIN : 'in vec4 aAt; in float aSize;'}
+in vec3 position; in vec4 normal; in vec2 uv; in vec4 aCol; in vec4 aPar; ${v.skin ? SKIN : v.grip ? 'uniform mat4 uGrip;' : 'in vec4 aAt; in float aSize;'}
 uniform mat4 uVP; uniform float uInflate;
 out vec3 vP; out vec3 vN; out vec2 vUv; out vec3 vCol; flat out float vLayer; out vec4 vPar;
 void main(){
   ${v.skin ? 'mat4 m=boneAt(int(aBone.x))*aWgt.x; if(aWgt.y>0.) m+=boneAt(int(aBone.y))*aWgt.y; if(aWgt.z>0.) m+=boneAt(int(aBone.z))*aWgt.z; vec3 p=(m*vec4(position,1.)).xyz, n=mat3(m)*normal.xyz;'
-    : 'float c=cos(aAt.w), s=sin(aAt.w); vec3 q=position*aSize; vec3 p=vec3(c*q.x+s*q.z,q.y,c*q.z-s*q.x)+aAt.xyz, n=vec3(c*normal.x+s*normal.z,normal.y,c*normal.z-s*normal.x);'}
+    : v.grip ? 'vec3 p=(uGrip*vec4(position,1.)).xyz, n=mat3(uGrip)*normal.xyz;' : 'float c=cos(aAt.w), s=sin(aAt.w); vec3 q=position*aSize; vec3 p=vec3(c*q.x+s*q.z,q.y,c*q.z-s*q.x)+aAt.xyz, n=vec3(c*normal.x+s*normal.z,normal.y,c*normal.z-s*normal.x);'}
   n=normalize(n); p+=n*uInflate; vP=p; vN=n; vUv=uv; vCol=aCol.rgb; vLayer=floor(aCol.a*255.+.5); vPar=aPar; gl_Position=uVP*vec4(p,1.);
 }`;
 
