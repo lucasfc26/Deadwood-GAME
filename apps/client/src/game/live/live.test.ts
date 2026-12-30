@@ -57,7 +57,7 @@ describe('the own body in first person', () => {
   it('holds the gun, with the second hand joining to aim', () => {
     const near = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
     const low = settle({ armed: true });
-    expect(near(low.right, low.gun!)).toBeLessThan(0.16); expect(near(low.left, low.gun!)).toBeGreaterThan(0.25);
+    expect(near(low.right, low.gun!)).toBeLessThan(0.16);
     const up = settle({ armed: true, aiming: true });
     expect(near(up.left, up.gun!)).toBeLessThan(0.2); expect(up.gun!.z).toBeGreaterThan(low.gun!.z);
     expect(settle({}).gun).toBeNull();
@@ -66,5 +66,13 @@ describe('the own body in first person', () => {
     const o = settle({ item: 'crate' }); expect([o.left.weight, o.right.weight]).toEqual([1, 1]); expect(Math.abs(o.left.x - o.right.x)).toBeCloseTo(0.33, 1);
     expect(settle({ seated: 2 }).left.weight).toBeLessThan(0.01); expect(settle({ seated: 2 }).yaw).toBeCloseTo(2);
   });
-  it('lets the arms hang when looking at the boots', () => { expect(settle({ pitch: -1.3 }).left.weight).toBeLessThan(0.01); });
+  it('leaves free arms to the natural walk and brings them up only to do something', () => {
+    for (const o of [{}, { heading: 0, pace: 1 }, { pitch: -1.3 }]) { const b = settle(o); expect(Math.max(b.left.weight, b.right.weight)).toBeLessThan(0.01); }
+    expect(settle({ busy: true }).right.weight).toBeGreaterThan(0.99);
+  });
+  it('walks with the gun in one hand, the other beside the body until aiming or loading', () => {
+    const walk = settle({ armed: true, heading: 0, pace: 1 }); expect(walk.right.weight).toBe(1); expect(walk.left.weight).toBeLessThan(0.01);
+    expect(settle({ armed: true, heading: 0, pace: 1, aiming: true }).left.weight).toBeGreaterThan(0.99);
+    expect(settle({ armed: true, reloading: 3000 }).left.weight).toBeGreaterThan(0.99);
+  });
 });

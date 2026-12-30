@@ -32,7 +32,7 @@ const LOADS: Partial<Record<LiveItem, { ahead: number; right: number; down: numb
 };
 const SCALE = 0.8, GUN = 1.3, SIDEWAYS = 1.75;
 
-/** What one sees of oneself in first person: legs that step where one walks, and hands that swing, hold and aim. */
+/** What one sees of oneself in first person: legs that step where one walks, and hands that come up to work, hold and aim. */
 export class Hands {
   readonly own: OwnBody = { yaw: 0, back: 0.1, down: 0, legs: 0, backwards: false, left: reach(), right: reach(), gun: null };
   /** The load, for this frame. */
@@ -71,16 +71,15 @@ export class Hands {
     own.gun = null;
     this.free = ease(this.free, (i.seated !== null && !i.gesture) || i.acting ? 0 : 1, 100); this.point = ease(this.point, i.gesture === 'point' ? 1 : 0, 80); this.talk = ease(this.talk, i.gesture === 'talk' ? 1 : 0, 120);
 
-    // Free hands: they swing in step, hang when one looks down, and reach out to work.
-    const show = Math.max(this.work, this.point, this.talk, Math.max(0, Math.min(1, (i.pitch + 0.85) / 0.4))), rest = 0.285 - 0.05 * this.move + Math.sin(this.t * 1.7) * 0.004;
-    const fiddle = Math.sin(this.t * 9) * 0.02 * this.work;
-    set(own.left, at(0.33 - w * 0.075 * this.move + 0.06 * this.work, -0.18 + 0.04 * this.work, rest + w * 0.03 * step - 0.03 * this.work - fiddle), show * this.free, 0.95 - 0.5 * this.work);
-    set(own.right, at(0.33 + w * 0.075 * this.move + 0.13 * this.work, 0.18 - 0.09 * this.work, rest - w * 0.03 * step - 0.08 * this.work + fiddle), show * this.free, 0.95 - 0.5 * this.work);
+    // Free hands stay with the clip, beside the body, as anybody else sees them. They only come up to do something.
+    const show = Math.max(this.work, this.point, this.talk) * this.free, fiddle = Math.sin(this.t * 9) * 0.02 * this.work;
+    set(own.left, at(0.39, -0.14, 0.255 - fiddle), Math.max(this.work, this.talk) * this.free, 0.45);
+    set(own.right, at(0.46, 0.09, 0.205 + fiddle), show, 0.45);
 
     const { point, talk, t } = this, both = Math.max(point, talk);
     if (both > 0.01) {
       const wave = Math.sin(t * 6), r = at(0.36 + 0.12 * point + 0.03 * wave * talk, 0.17 - 0.07 * point, 0.23 - 0.08 * point - 0.035 * wave * talk), l = at(0.35 - 0.03 * wave * talk, -0.17, 0.26 + 0.03 * wave * talk);
-      set(own.right, r, own.right.weight, 0.95 - 0.8 * both); if (talk > 0.01) set(own.left, l, own.left.weight, 0.95 - 0.65 * talk);
+      set(own.right, r, own.right.weight, 0.45 - 0.3 * both); if (talk > 0.01) set(own.left, l, own.left.weight, 0.45 - 0.15 * talk);
     }
 
     if (i.armed) {
