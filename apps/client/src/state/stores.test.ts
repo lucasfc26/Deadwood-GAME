@@ -23,8 +23,8 @@ describe('settings', () => {
   });
   it('updates, clamps and resets', () => {
     useSettings.getState().setVolume('music', -3);
-    useSettings.getState().update({ safeColors: true, zoom: 50 });
-    expect(useSettings.getState()).toMatchObject({ safeColors: true, zoom: 1.6, volumes: { music: 0 } });
+    useSettings.getState().update({ safeColors: true, zoom: 50, look: 9 });
+    expect(useSettings.getState()).toMatchObject({ safeColors: true, zoom: 1.6, look: 2.5, volumes: { music: 0 } });
     useSettings.getState().reset();
     expect(useSettings.getState()).toMatchObject({ ...DEFAULT_SETTINGS });
   });

@@ -2,6 +2,7 @@ import type Phaser from 'phaser';
 import { ANIMS, type AnimId, type Appearance, type Facing } from '@deadwood/shared';
 import type { ArtBaker, CharacterSheet } from '../../contracts';
 import { AtlasTextures, type Region } from '../gfx/sprite';
+import { STRANGER } from './looks';
 
 interface Clip {
   /** facing -> frames */
@@ -50,12 +51,6 @@ export class Skin {
   }
 }
 
-/** Every silhouette wears this, whoever it is: the shape must not hint at a hat or a body type. */
-const STRANGER: Appearance = {
-  body: 'average', skin: 3, hairColor: 0, hair: 'short', beard: 'none', face: 'friendly',
-  hat: 'hat_cattleman', shirt: 'shirt_plain', coat: 'coat_duster', pants: 'pants_brown', boots: 'boots_brown',
-  bandana: 'bandana_none', glasses: 'glasses_none', accessory: 'accessory_none',
-};
 
 /** Only what is drawn on the body: effects, victories and horses do not need a sheet of their own. */
 const keyOf = (look: Appearance): string => JSON.stringify({ ...look, effect: undefined, victory: undefined, horse: undefined });

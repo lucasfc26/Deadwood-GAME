@@ -12,7 +12,8 @@ import { aim, Guide, Route, type GuideStep } from '../sim/guide';
 import { Predictor, type Steering } from '../sim/predictor';
 import { Geometry, type SightField } from '../sim/sight-field';
 import { Seats, Stance } from '../sim/stance';
-import { Actors, GUN_Z, sortByDepth, type Actor } from './actors';
+import { Actors, sortByDepth, type Actor } from './actors';
+import { GUN_Z } from './looks';
 import { emitAura } from './auras';
 import { Ambience } from './ambience';
 import { Autopilot } from './autopilot';
@@ -168,6 +169,7 @@ export class Session {
     this.labels = new Labels(stage.game);
     this.ambience = new Ambience(map, world, this.fx);
     this.camera = new CameraRig(stage.view, map.width, map.height);
+    this.camera.fixed = start.settings.camera.zoom;
     this.interaction = new Interaction(world, this.doorOpen, (t) => hooks.onHover(t), (x, y) => hooks.onHoverMove(x, y));
     this.autopilot = new Autopilot(world, (id) => this.use(id), (id) => this.openDoors.has(id));
     this.cues = new CueEffects(this.fx, stage.mood, this.camera, this.labels, audio);

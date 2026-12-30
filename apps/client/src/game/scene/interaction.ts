@@ -21,10 +21,10 @@ const POINTER_MS = 2500;
 /** From how far away a body can be reported. */
 export const REPORT_REACH = 3.3;
 /** How much closer, in tiles, another object must be to take the prompt away from the current one. */
-const STICKY = 0.35;
+export const STICKY = 0.35;
 
 /** What shootouts leave to be done with the furniture. */
-const IN_A_FIGHT: ReadonlySet<InteractKind> = new Set(['door', 'window', 'hide', 'sit', 'pray', 'drink', 'ring_bell']);
+export const IN_A_FIGHT: ReadonlySet<InteractKind> = new Set(['door', 'window', 'hide', 'sit', 'pray', 'drink', 'ring_bell']);
 
 /** Somebody to use rather than something: the hostages of a rescue. */
 export interface Extra {

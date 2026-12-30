@@ -86,6 +86,17 @@ export interface Composition {
   neutral: number;
 }
 
+/** How the match is seen. Everybody in the room sees it the same way. */
+export const VIEW_MODES = ['iso', 'third', 'first'] as const;
+export type ViewMode = (typeof VIEW_MODES)[number];
+/** Isometric zoom; larger is closer. */
+export const ZOOM = { MIN: 0.6, MAX: 1.6 } as const;
+export interface CameraSettings {
+  view: ViewMode;
+  /** The same isometric zoom for everybody, or null to let each player choose. */
+  zoom: number | null;
+}
+
 export interface MatchSettings {
   mode: GameMode;
   maxPlayers: number;
@@ -139,6 +150,7 @@ export interface MatchSettings {
     cooldown: number;
   };
   map: MapSize;
+  camera: CameraSettings;
   /** null = use the default table for the player count. Otherwise the gang and the neutrals are as given and the town is everybody else. */
   composition: Composition | null;
   enabledRoles: RoleId[];

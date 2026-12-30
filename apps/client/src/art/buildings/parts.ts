@@ -91,16 +91,16 @@ export function cladding(b: Builder, kind: WallKind, c: number, w: number, y0: n
 
 export interface WindowStyle { frame: number; shutters?: number; bars?: boolean; hood?: 'flat' | 'peak' | 'arch'; box?: boolean; curtain?: number; glass?: string }
 /** Window centred at u + 0.5 of a face; its panes sit slightly inside the wall. */
-export function windowUnit(b: Builder, d: Decals, u: number, y: number, s: WindowStyle): void {
+export function windowUnit(b: Builder, d: Decals, u: number, y: number, s: WindowStyle, pane: Builder = b): void {
   const c = u + 0.5, w = WIN_W, y0 = y + WIN_Y0, y1 = y + WIN_Y1, h = y1 - y0, m = (y0 + y1) / 2, f = coat(s.frame, 0.04, { spec: 0.2 });
-  b.box(c, m, -0.1, w, h, 0.02, paint(0x2c2420), { bevel: 0.001 });
-  if (s.glass) picture(b, d, s.glass, c, m, -0.075, w - 0.04, h - 0.04);
+  pane.box(c, m, -0.1, w, h, 0.02, paint(0x2c2420), { bevel: 0.001 });
+  if (s.glass) picture(pane, d, s.glass, c, m, -0.075, w - 0.04, h - 0.04);
   else {
-    b.box(c, m, -0.075, w - 0.04, h - 0.04, 0.012, glassy(0x5d7478), { bevel: 0.001 });
+    pane.box(c, m, -0.075, w - 0.04, h - 0.04, 0.012, glassy(0x5d7478), { bevel: 0.001 });
     // warm depth behind the glass and curtains
-    b.quad([c - w / 2, y0, -0.066], [c + w / 2, y0, -0.066], [c + w / 2, y0 + h * 0.45, -0.066], [c - w / 2, y0 + h * 0.45, -0.066], glassy(0x46443f));
+    pane.quad([c - w / 2, y0, -0.066], [c + w / 2, y0, -0.066], [c + w / 2, y0 + h * 0.45, -0.066], [c - w / 2, y0 + h * 0.45, -0.066], glassy(0x46443f));
     const cu = cloth(s.curtain ?? 0xe6d6b4);
-    for (const k of [1, -1]) b.sheet(8, 6, (p, t) => { const tie = 0.3 + 0.7 * Math.pow(Math.abs(t - 0.42) * 1.72, 0.8); return [c + k * (w / 2 - 0.02 - p * 0.24 * Math.min(1, tie)), y0 + 0.03 + (h - 0.06) * t, -0.058 + 0.012 * Math.sin(p * 17)]; }, cu, { tone: (p) => 0.82 + 0.2 * Math.sin(p * 17) });
+    for (const k of [1, -1]) pane.sheet(8, 6, (p, t) => { const tie = 0.3 + 0.7 * Math.pow(Math.abs(t - 0.42) * 1.72, 0.8); return [c + k * (w / 2 - 0.02 - p * 0.24 * Math.min(1, tie)), y0 + 0.03 + (h - 0.06) * t, -0.058 + 0.012 * Math.sin(p * 17)]; }, cu, { tone: (p) => 0.82 + 0.2 * Math.sin(p * 17) });
   }
   b.box(c, m, -0.045, 0.035, h, 0.035, f, { grain: 'y', bevel: 0.006 }); b.box(c, y0 + h * 0.56, -0.045, w, 0.04, 0.035, f, { bevel: 0.006 });
   for (const k of [1, -1]) b.box(c + k * (w / 2 + 0.035), m, 0.012, 0.1, h + 0.08, 0.07, f, { grain: 'y', bevel: 0.014 });

@@ -312,7 +312,7 @@ export class GameClient {
   private applyOptions(): void {
     const s = useSettings.getState();
     this.deps.audio.setVolumes(s.volumes);
-    this.view?.setOptions({ zoom: s.zoom, reducedMotion: reducedMotion(s), shadows: s.shadows, quality: s.quality });
+    this.view?.setOptions({ zoom: s.zoom, look: s.look, reducedMotion: reducedMotion(s), shadows: s.shadows, quality: s.quality });
   }
 
   private updateAmbience(): void {

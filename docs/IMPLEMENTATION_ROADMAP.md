@@ -42,6 +42,11 @@ Depois: modo história refeito para ser contínuo. Oito missões por pessoa com 
 jornal com o horário das mortes, caderno de quem foi visto e nomes publicados quando as missões terminam. Verificado por testes, por centenas de
 partidas entre bots e no navegador. Falta jogar com pessoas.
 
+Depois: o anfitrião escolhe a visão (isométrica, terceira ou primeira pessoa) e, na isométrica, fixa a mesma distância para todos
+ou libera a escolha. Verificado por testes e no navegador, incluindo uma partida de Bang Bang em primeira pessoa no servidor local.
+Falta: jogar uma partida completa em 3D com pessoas, medir em placas de vídeo fracas e testar a captura do mouse nos navegadores comuns
+(o painel de testes não permite capturá-lo). Os 7 testes de banco não rodaram depois desta mudança.
+
 ## Diferença em relação ao roadmap original
 
 Salas de 6 jogadores usam 4/1/1 (cidade/gangue/neutros) em vez de 3/2/1, que favorecia demais o Bando. Salas de 7 voltaram ao 4/2/1 do roadmap. O anfitrião pode ajustar a composição.

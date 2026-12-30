@@ -1,8 +1,8 @@
-import { INTERACT_KINDS, PHASES, PLACE_KINDS, ROLE_IDS, TOWN_EVENT_IDS, WEATHERS } from '@deadwood/shared';
+import { GAME_MODES, INTERACT_KINDS, PHASES, PLACE_KINDS, ROLE_IDS, TOWN_EVENT_IDS, WEATHERS } from '@deadwood/shared';
 import { describe, expect, it } from 'vitest';
 import {
   ACHIEVEMENTS, CONTENT_PT_BR, COSMETICS, DAILY_CHALLENGES, ERRAND_DEFS, EVIDENCE_TEMPLATES, FACTION_DEFS, METRICS, PLACEHOLDER, REWARD_RULES, ROLES, ROLES_BY_ID,
-  TOWN_EVENTS, formatContent, levelForXp, metricsOf, xpForLevel,
+  TOWN_EVENTS, defaultSettings, formatContent, levelForXp, metricsOf, xpForLevel,
 } from './index.js';
 
 const has = (key: string): boolean => (CONTENT_PT_BR[key] ?? '').trim().length > 0;
@@ -56,6 +56,16 @@ describe('content dictionary', () => {
     expect([robbed('Armazém Fino'), robbed('Clínica Boa'), robbed('Vila Seca')]).toEqual(['Zeca arrombou o Armazém Fino', 'Zeca arrombou a Clínica Boa', 'Zeca arrombou Vila Seca']);
     const cash = (dollars: number) => formatContent({ key: 'notify.found_dollars', params: { dollars } });
     expect([cash(1), cash(3)]).toEqual(['Dinheiro esquecido: 1 dólar.', 'Dinheiro esquecido: 3 dólares.']);
+  });
+});
+
+describe('camera of the room', () => {
+  it('is the same distance for everybody unless the host says otherwise', () => {
+    for (const mode of GAME_MODES) expect(defaultSettings(mode).camera).toEqual({ view: 'iso', zoom: 1 });
+  });
+  it('is a fresh copy each time', () => {
+    defaultSettings().camera.view = 'first';
+    expect(defaultSettings().camera.view).toBe('iso');
   });
 });
 

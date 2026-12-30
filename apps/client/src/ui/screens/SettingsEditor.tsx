@@ -1,6 +1,6 @@
 import { compositionFor, defaultSettings } from '@deadwood/game-data';
 import { checkSettings } from '@deadwood/game-core';
-import { isShootout, MAP_SIZES, MAX_TEAMS, townSizeFor, minPlayersOf, SABOTAGE_IDS, SIM, TOWN_EVENT_IDS, type Composition, type FactionId, type GameMode, type MatchSettings, type RoleId } from '@deadwood/shared';
+import { isShootout, MAP_SIZES, MAX_TEAMS, townSizeFor, minPlayersOf, SABOTAGE_IDS, SIM, TOWN_EVENT_IDS, type Composition, type FactionId, type GameMode, type MatchSettings, type RoleId, VIEW_MODES, ZOOM } from '@deadwood/shared';
 import { useEffect, useRef, useState } from 'react';
 import { t, tm } from '../../i18n';
 import { factionClass, FACTION_ICON } from '../colors';
@@ -16,6 +16,7 @@ const LIMITS: Record<keyof Durations, [min: number, max: number, step: number]> 
   preparation: [5, 60, 5], day: [20, 600, 10], night: [20, 400, 10], discussion: [10, 400, 10], defense: [5, 60, 5], voting: [10, 120, 5], resolution: [5, 40, 1],
 };
 export const formatSeconds = (s: number): string => (s < 60 ? t('unit.s', { n: s }) : s % 60 ? t('unit.ms', { m: Math.floor(s / 60), s: s % 60 }) : t('unit.m', { n: s / 60 }));
+export const formatZoom = (z: number): string => t(z < 0.85 ? 'set.zoom.far' : z > 1.2 ? 'set.zoom.near' : 'set.zoom.mid', { n: Math.round(z * 100) });
 const FACTION_KEYS: { faction: FactionId; key: keyof Composition }[] = [{ faction: 'TOWN', key: 'town' }, { faction: 'GANG', key: 'gang' }, { faction: 'NEUTRAL', key: 'neutral' }];
 type Tab = 'mode' | 'duel' | 'town' | 'time' | 'trial' | 'rules' | 'roles' | 'events';
 
@@ -54,7 +55,7 @@ export function SettingsEditor({ settings, players, editable, onClose }: { setti
   };
   /** Touching any rule leaves the preset. */
   const tweak = (patch: Partial<MatchSettings>) => apply({ ...draft, ...patch, mode: 'custom' });
-  const setMode = (mode: GameMode) => apply(mode === 'custom' ? { ...draft, mode } : { ...defaultSettings(mode), maxPlayers: Math.max(minPlayersOf(mode), draft.maxPlayers) });
+  const setMode = (mode: GameMode) => apply(mode === 'custom' ? { ...draft, mode } : { ...defaultSettings(mode), camera: draft.camera, maxPlayers: Math.max(minPlayersOf(mode), draft.maxPlayers) });
   /** A shootout keeps its mode whatever its numbers. */
   const tune = (patch: Partial<MatchSettings['shootout']>) => apply({ ...draft, shootout: { ...draft.shootout, ...patch } });
   const duel = isShootout(draft.mode);
@@ -93,6 +94,16 @@ export function SettingsEditor({ settings, players, editable, onClose }: { setti
               <Segmented label={t('set.map')} value={draft.map} disabled={!editable} options={MAP_SIZES.map((m) => ({ value: m, label: t(`set.map.${m}`) }))} onChange={(map) => apply({ ...draft, map })} />
               <small className="muted">{draft.map === 'auto' ? t('set.map.auto.hint', { n: Math.max(least, players), size: t(`set.map.${townSizeFor('auto', Math.max(least, players))}`) }) : t(`set.map.${draft.map}.hint`)}</small>
             </div>
+            <div className="field"><span className="label">{t('set.view')}</span>
+              <Segmented label={t('set.view')} value={draft.camera.view} disabled={!editable} options={VIEW_MODES.map((m) => ({ value: m, label: t(`set.view.${m}`) }))} onChange={(view) => apply({ ...draft, camera: { ...draft.camera, view } })} />
+              <small className="muted">{t(`set.view.${draft.camera.view}.hint`)}</small>
+            </div>
+            {draft.camera.view === 'iso' ? (
+              <>
+                <Toggle label={t('set.zoom.free')} hint={t('set.zoom.free.hint')} checked={draft.camera.zoom === null} disabled={!editable} onChange={(free) => apply({ ...draft, camera: { ...draft.camera, zoom: free ? null : 1 } })} />
+                {draft.camera.zoom === null ? null : <Slider label={t('set.zoom')} value={draft.camera.zoom} min={ZOOM.MIN} max={ZOOM.MAX} step={0.05} disabled={!editable} format={formatZoom} onChange={(zoom) => apply({ ...draft, camera: { ...draft.camera, zoom: Math.round(zoom * 100) / 100 } })} />}
+              </>
+            ) : null}
           </>
         )}
         {tab === 'duel' && (

@@ -1,6 +1,7 @@
 import type { ArtBaker, CreateArtBaker } from '../contracts';
 import { Engine } from './engine/engine';
 import { Slicer } from './engine/scheduler';
+import { mountLiveTown } from './live/town';
 import { bakeCharacterSheet } from './rig/bake';
 import { bakePortraitCanvas } from './rig/portrait';
 import { mountArtStage } from './stage/stage';
@@ -31,6 +32,7 @@ export const createArtBaker: CreateArtBaker = (): ArtBaker => {
     bakeCharacter: (a) => run(async (e) => { await readyCharacters(e); return bakeCharacterSheet(e, a, new Slicer()); }),
     bakePortrait: (a, size, opts) => run(async (e) => { await readyCharacters(e); return bakePortraitCanvas(e, a, size, opts); }),
     bakeTown: (map, onProgress) => run(async (e) => { await readyTowns(e); return bakeTownArt(e, map, onProgress ?? (() => undefined)); }),
+    mountTown: (canvas, map, onProgress) => mountLiveTown(canvas, map, onProgress ?? (() => undefined)),
     mountStage: (canvas, opts) => mountArtStage(canvas, opts),
     dispose() { window.clearTimeout(timer); engine?.dispose(); engine = null; characters = towns = null; },
   };

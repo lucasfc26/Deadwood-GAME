@@ -5,20 +5,13 @@ import { Effect } from '../gfx/world-pipeline';
 import { ActorTrack, newPose, type ActorPose, type ServerClock } from '../sim/interpolation';
 import type { Seats } from '../sim/stance';
 import type { Grade } from './mood';
+import { CARRY_CLIP, GUN_Z, HELD, PACE, WALK_CLIP } from './looks';
 import type { Particles } from './particles';
 import type { Skin, Wardrobe } from './skins';
 
 const SHADE = 0x0b0d1c;
 const SUN_SHADE = 0x24141c;
 const FADE_MS = 180;
-/** Height at which guns are held, in world units. */
-export const GUN_Z = 0.55;
-
-/** Tiles per second at which the feet of each clip do not slide. */
-const WALK_CLIP = 3.75;
-const CARRY_CLIP = 3.1;
-/** Tiles between two footsteps. */
-const PACE = 1.05;
 
 /** Something with a body in the world: the local player, another player, a shape in the dark or a ghost. */
 export class Actor {
@@ -178,10 +171,6 @@ export class Actor {
   }
 }
 
-/** `ActorView.carrying` -> effect frame. Unknown items look like a sack. */
-const HELD: Record<string, 'bucket' | 'sack' | 'letter' | 'crate' | 'bottle' | 'bundle' | 'flowers'> = {
-  bucket: 'bucket', body: 'bundle', letter: 'letter', parcel: 'crate', sack: 'sack', flowers: 'flowers', bottle: 'bottle',
-};
 
 interface Corpse {
   sprite: Sprite;

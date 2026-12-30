@@ -90,7 +90,11 @@ export const UI_PT_BR = {
   'set.role.sure': 'Quantos com certeza: {role}', 'set.role.n': '{n} com certeza', 'set.role.maybe': 'sorteio', 'set.role.never': 'fora',
   'set.map': 'Tamanho da cidade', 'set.map.auto': 'Automático', 'set.map.small': 'Pequena', 'set.map.medium': 'Média', 'set.map.large': 'Grande',
   'set.map.auto.hint': 'Com {n} jogadores: {size}.', 'set.map.small.hint': 'Boa até 5 jogadores. Todos se cruzam o tempo todo.', 'set.map.medium.hint': 'Boa para 6 a 9 jogadores.', 'set.map.large.hint': 'Boa para 10 a 12 jogadores. Ruas largas e mais casas.',
-  'lobby.map': 'Cidade: {size}',
+  'lobby.map': 'Cidade: {size}', 'lobby.zoomFree': 'distância livre',
+  'live.capture': 'Clique para olhar em volta com o mouse. Esc solta o mouse.',
+  'set.view': 'Visão', 'set.view.iso': 'Isométrica', 'set.view.third': 'Terceira pessoa', 'set.view.first': 'Primeira pessoa',
+  'set.view.iso.hint': 'A cidade vista de cima.', 'set.view.third.hint': 'A câmera segue atrás do personagem. O mouse gira a visão. Pede um pouco mais do computador.', 'set.view.first.hint': 'Pelos olhos do personagem: ninguém vê o que está às suas costas. O mouse gira a visão. Pede um pouco mais do computador.',
+  'set.zoom': 'Distância da câmera', 'set.zoom.free': 'Cada um escolhe a distância', 'set.zoom.free.hint': 'Desligado, todos veem a cidade da mesma distância e ninguém leva vantagem.', 'set.zoom.far': 'Longe ({n}%)', 'set.zoom.mid': 'Média ({n}%)', 'set.zoom.near': 'Perto ({n}%)',
   'set.events.frequency': 'Frequência dos eventos', 'set.events.never': 'Nunca',
 
   // ------------------------------------------------------------ wardrobe, shop
@@ -125,7 +129,7 @@ export const UI_PT_BR = {
 
   // ------------------------------------------------------------ settings
   'cfg.audio': 'Som', 'cfg.vol.master': 'Geral', 'cfg.vol.music': 'Música', 'cfg.vol.sfx': 'Efeitos', 'cfg.vol.ambience': 'Ambiente',
-  'cfg.video': 'Imagem', 'cfg.zoom': 'Zoom da câmera', 'cfg.quality': 'Qualidade', 'cfg.quality.low': 'Leve', 'cfg.quality.medium': 'Média', 'cfg.quality.high': 'Alta', 'cfg.shadows': 'Sombras',
+  'cfg.video': 'Imagem', 'cfg.zoom': 'Zoom da câmera', 'cfg.zoom.fixed': 'Nesta partida o anfitrião fixou a distância para todos.', 'cfg.zoom.none': 'O zoom só vale na visão isométrica.', 'cfg.look': 'Sensibilidade do mouse', 'cfg.look.hint': 'Vale nas visões em primeira e terceira pessoa.', 'cfg.quality': 'Qualidade', 'cfg.quality.low': 'Leve', 'cfg.quality.medium': 'Média', 'cfg.quality.high': 'Alta', 'cfg.shadows': 'Sombras',
   'cfg.access': 'Acessibilidade', 'cfg.text': 'Tamanho do texto', 'cfg.motion': 'Animações', 'cfg.motion.auto': 'Do sistema', 'cfg.motion.reduced': 'Reduzidas', 'cfg.motion.full': 'Completas',
   'cfg.tips': 'Dicas na tela', 'cfg.tips.hint': 'Mostra, embaixo do relógio, o que fazer a cada momento.', 'cfg.safeColors': 'Cores para daltonismo', 'cfg.safeColors.hint': 'Troca as cores de jogadores e facções. Cada jogador também tem uma marca própria.', 'cfg.contrast': 'Alto contraste', 'cfg.contrast.hint': 'Painéis opacos e textos mais fortes.',
   'cfg.keys': 'Teclas', 'cfg.reset': 'Restaurar padrão',
@@ -137,7 +141,7 @@ export const UI_PT_BR = {
   'how.duel': 'Tiroteio', 'how.duel.intro': 'Bang Bang e Rescue são partidas rápidas de mira, sem segredos nem votação.',
   'how.duel.bang': 'Derrube os adversários até só sobrar você ou o seu time. Se o tempo acabar, vence quem tiver mais vidas.',
   'how.duel.rescue': 'Dois reféns estão amarrados em casas diferentes. Os xerifes vencem se levarem um deles até a delegacia. Os bandidos vencem se o tempo acabar. Derrubar todo o outro time também dá a vitória.',
-  'how.duel.move': 'Ande com W A S D', 'how.duel.move.text': 'O mouse só mira. Paredes e portas fechadas param as balas; use E para abrir portas, pular janelas e sentar.',
+  'how.duel.move': 'Ande com W A S D', 'how.duel.move.text': 'O mouse mira. Paredes e portas fechadas param as balas; use E para abrir portas, pular janelas e sentar.',
   'how.duel.hide': 'Esconda-se no feno', 'how.duel.hide.text': 'Os adversários deixam de ver você por até 15 segundos, mas as balas atravessam. Andar ou mirar tira você de lá.',
   'how.duel.aim': 'Segure para firmar a mira', 'how.duel.aim.text': 'O funil estreita enquanto você segura o botão. Solte para atirar. O botão direito cancela.',
   'how.duel.click': 'Clique rápido erra mais', 'how.duel.click.text': 'Sem firmar, o funil fica bem aberto. Mesmo firme, sempre sobra um pouco de espalhamento.',
@@ -147,6 +151,7 @@ export const UI_PT_BR = {
   'how.intro': 'Cada pessoa recebe uma função secreta. A Cidade cumpre missões e procura os foras da lei, o bando elimina e sabota, e os neutros cuidam da própria vida. O dia vira noite sem parar o jogo, e as habilidades valem a qualquer hora.',
  
   'how.goal': 'Seu objetivo', 'how.goal.text': 'A cidade vence prendendo todos os foras da lei. Terminar todas as missões faz o jornal publicar os nomes deles. O bando vence quando for tão numeroso quanto o resto, ou quando uma sabotagem acabar com a cidade.',
+  'how.view': 'Três jeitos de ver a cidade', 'how.view.text': 'Quem abre a sala escolhe: de cima, atrás do personagem ou pelos olhos dele. Nas duas últimas, clique na cidade para olhar com o mouse; W anda para a frente e Esc solta o mouse.',
   'how.arrow': 'Siga a seta amarela', 'how.arrow.text': 'Ela leva até a missão mais próxima, contornada em amarelo na cidade e no mapa. Aperte E e resolva o trabalho na tela. Se houver uma emergência, a seta leva até ela.',
   'how.trial': 'Julgamento', 'how.trial.text': 'Todos na delegacia: mostrem provas, comparem horários, acusem e votem.',
   'how.tip.alibi': 'Confira os horários', 'how.tip.alibi.text': 'O caderno anota sozinho quem você viu, onde e a que horas. O jornal diz entre que horas a pessoa morreu. Compare.',
@@ -194,7 +199,7 @@ export const UI_PT_BR = {
   'duel.tip.escort': 'Leve o refém até a delegacia', 'duel.tip.escort.why': 'Ele segue você, e os dois andam mais devagar. Se você cair, ele fica para trás.',
   'duel.tip.guard': 'Não deixe soltarem os reféns', 'duel.tip.guard.why': 'O placar avisa quando alguém mexe em um deles. Se achar um solto, aperte E.',
   'coach.label': 'O que fazer agora', 'guide.distance': '{n} m',
-  'coach.move': 'Ande com W A S D', 'coach.move.why': 'Ou clique no chão.',
+  'coach.move': 'Ande com W A S D', 'coach.move.why': 'Ou clique no chão.', 'coach.moveStreet': 'Ande com W A S D', 'coach.moveStreet.why': 'Clique na cidade e mova o mouse para olhar em volta. Esc solta o mouse.',
   'coach.errand': 'Siga a seta amarela: {step}', 'coach.errand.item': 'O objeto tem um contorno amarelo.', 'coach.errand.door': 'Primeiro entre no prédio pela porta com contorno amarelo.',
   'coach.errand.exit': 'Primeiro saia deste prédio pela porta com contorno amarelo.', 'coach.errand.stairs': 'Primeiro use a escada: basta andar na direção dos degraus.',
   'coach.errandHere': 'Aperte E: {step}', 'coach.errandHere.why': 'O trabalho abre na tela. Se você andar, ele se perde.',

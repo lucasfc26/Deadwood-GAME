@@ -4,6 +4,8 @@ import { createJSONStorage, persist, type StateStorage } from 'zustand/middlewar
 export interface Settings {
   volumes: { master: number; music: number; sfx: number; ambience: number };
   zoom: number;
+  /** How fast the mouse turns the head in first and third person. */
+  look: number;
   quality: 'low' | 'medium' | 'high';
   shadows: boolean;
   /** auto follows the operating system. */
@@ -25,6 +27,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   volumes: { master: 0.8, music: 0.6, sfx: 0.9, ambience: 0.7 },
   zoom: 1,
+  look: 1,
   quality: 'high',
   shadows: true,
   motion: 'auto',
@@ -54,6 +57,7 @@ export function sanitizeSettings(raw: unknown): Settings {
       sfx: clamp(v.sfx, 0, 1, d.volumes.sfx), ambience: clamp(v.ambience, 0, 1, d.volumes.ambience),
     },
     zoom: clamp(r.zoom, 0.6, 1.6, d.zoom),
+    look: clamp(r.look, 0.3, 2.5, d.look),
     quality: oneOf(r.quality, ['low', 'medium', 'high'], d.quality),
     shadows: bool(r.shadows, d.shadows),
     motion: oneOf(r.motion, ['auto', 'reduced', 'full'], d.motion),

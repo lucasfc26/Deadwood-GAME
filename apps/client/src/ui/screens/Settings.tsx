@@ -1,5 +1,5 @@
 import { t } from '../../i18n';
-import { useSettings, type Settings } from '../../state';
+import { useMatch, useSettings, type Settings } from '../../state';
 import { Button, Segmented, Slider, Toggle } from '../kit';
 import { sfx } from '../services';
 import { Page } from './Page';
@@ -9,6 +9,9 @@ const percent = (v: number) => t('unit.pct', { n: Math.round(v * 100) });
 /** Used both as a full screen and inside the in-match pause panel. */
 export function SettingsPanel() {
   const s = useSettings();
+  /** The rules of the match being played, if any. */
+  const camera = useMatch((m) => (m.matchId ? m.settings?.camera : undefined));
+  const zoomNote = !camera ? null : camera.view !== 'iso' ? 'cfg.zoom.none' : camera.zoom !== null ? 'cfg.zoom.fixed' : null;
   return (
     <div className="settings">
       <section>
@@ -19,7 +22,9 @@ export function SettingsPanel() {
       </section>
       <section>
         <h2>{t('cfg.video')}</h2>
-        <Slider label={t('cfg.zoom')} value={s.zoom} min={0.6} max={1.6} step={0.05} format={percent} onChange={(zoom) => s.update({ zoom })} />
+        <Slider label={t('cfg.zoom')} value={s.zoom} min={0.6} max={1.6} step={0.05} disabled={zoomNote !== null} format={percent} onChange={(zoom) => s.update({ zoom })} />
+        {zoomNote ? <small className="muted">{t(zoomNote)}</small> : null}
+        <div className="field"><Slider label={t('cfg.look')} value={s.look} min={0.3} max={2.5} step={0.1} format={percent} onChange={(look) => s.update({ look })} /><small className="muted">{t('cfg.look.hint')}</small></div>
         <div className="field"><span className="label">{t('cfg.quality')}</span>
           <Segmented<Settings['quality']> label={t('cfg.quality')} value={s.quality} onChange={(quality) => s.update({ quality })} options={(['low', 'medium', 'high'] as const).map((q) => ({ value: q, label: t(`cfg.quality.${q}`) }))} />
         </div>

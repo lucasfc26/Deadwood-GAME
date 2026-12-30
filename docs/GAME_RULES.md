@@ -263,3 +263,13 @@ facção vença e não recebe recompensa. Para a contagem de vitória, ela deixa
 | Dinheiro no bolso | 1 | 0 | 40 |
 
 "Dinheiro no bolso" converte metade dos dólares da partida, mais 20 por saco de ouro que ficou com o jogador.
+
+## Visão e distância da câmera
+
+O anfitrião escolhe, na aba **Modo**, a visão de todos na sala:
+
+- **Isométrica (padrão):** a cidade vista de cima. A distância é a mesma para todos. Com "Cada um escolhe a distância", a roda do mouse volta a funcionar.
+- **Terceira pessoa:** a câmera fica atrás do personagem.
+- **Primeira pessoa:** pelos olhos do personagem.
+
+Nas duas últimas, o mouse gira a visão, W anda para onde se olha e Esc solta o mouse.

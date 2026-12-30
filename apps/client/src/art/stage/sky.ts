@@ -1,9 +1,13 @@
 import * as THREE from 'three';
 import type { Engine } from '../engine/engine';
 
-const NOISE = `float h1(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+export const NOISE = `float h1(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y); }
 float fbm(vec2 p){ return vn(p)*.5+vn(p*2.03+3.1)*.25+vn(p*4.1+7.7)*.15+vn(p*8.3+1.3)*.1; }`;
+
+/** One of the flat-topped rocks on the horizon: height 0..1 at `x`. */
+export const BUTTE = `float butte(float x,float seed,float dens){ float i=floor(x), f=fract(x), r=h1(vec2(i,seed)), w=.2+.26*h1(vec2(i,seed+3.)); if(r>dens) return 0.;
+  float e=abs(f-.5)+(vn(vec2(x*26.,seed))-.5)*.035, top=.45+.55*h1(vec2(i,seed+7.)); float a=1.-smoothstep(w-.055,w-.02,e), b=1.-smoothstep(w*.5-.05,w*.5-.02,e), skirt=max(0.,1.-max(e-w,0.)*5.)*.3; return max(max(a*top*.72,b*top),skirt*top)+(vn(vec2(x*60.,seed+9.))-.5)*.02*a; }`;
 
 /** Sunset sky with painted clouds and three ranks of mesas, drawn behind everything. */
 export function makeSky(engine: Engine, sun: THREE.Vector3): { mesh: THREE.Mesh; time: { value: number }; dispose(): void } {
@@ -13,8 +17,7 @@ export function makeSky(engine: Engine, sun: THREE.Vector3): { mesh: THREE.Mesh;
     uniforms: { uVP: engine.vp, uEye: engine.eye, uSun: { value: sun.clone().normalize() }, uT: time },
     vertexShader: 'precision highp float; in vec3 position; uniform mat4 uVP; uniform vec4 uEye; out vec3 vD; void main(){ vD=position; gl_Position=uVP*vec4(uEye.xyz+position*40.,1.); }',
     fragmentShader: `precision highp float; in vec3 vD; out vec4 o; uniform vec3 uSun; uniform float uT; ${NOISE}
-float butte(float x,float seed,float dens){ float i=floor(x), f=fract(x), r=h1(vec2(i,seed)), w=.2+.26*h1(vec2(i,seed+3.)); if(r>dens) return 0.;
-  float e=abs(f-.5)+(vn(vec2(x*26.,seed))-.5)*.035, top=.45+.55*h1(vec2(i,seed+7.)); float a=1.-smoothstep(w-.055,w-.02,e), b=1.-smoothstep(w*.5-.05,w*.5-.02,e), skirt=max(0.,1.-max(e-w,0.)*5.)*.3; return max(max(a*top*.72,b*top),skirt*top)+(vn(vec2(x*60.,seed+9.))-.5)*.02*a; }
+${BUTTE}
 void main(){
   vec3 d=normalize(vD); float y=d.y, s=max(dot(d,uSun),0.), a=atan(d.x,-d.z);
   vec3 low=vec3(.99,.66,.36), mid=vec3(.90,.47,.35), high=vec3(.50,.36,.50), top=vec3(.17,.22,.42);

@@ -66,3 +66,22 @@ LOBBY ─► PREPARATION ─► DAY ◄──────► NIGHT        (miss�
 ## Versões
 Node 22+, TypeScript 6, NestJS 12, Prisma 6.19, React 19, Vite 8, Phaser 3.90, Three 0.188, zod 4. São as mesmas linhas
 usadas pela MaselCorp Games.
+
+## Visão 3D ao vivo
+
+`MatchSettings.camera` guarda a visão da sala (`iso`, `third`, `first`) e o zoom isométrico (`number` = igual para todos, `null` = cada um
+escolhe). `apps/client/src/game/index.ts` carrega só o motor pedido: o 2D (Phaser) ou o 3D (`game/live` + `art/live`, Three.js). O que os dois
+compartilham fica em `game/scene/looks.ts`, que não pode importar nenhum deles. O servidor não muda: envia os mesmos dados nas três visões
+e continua decidindo o que cada um enxerga.
+
+O que mantém o quadro leve, em `art/live`:
+
+- **Descarte fora da câmera e por distância:** nada atrás do jogador é desenhado; objetos pequenos somem antes dos grandes.
+- **Descarte por oclusão** (`screen.ts`): some o que está inteiro atrás de uma casa ou fora das janelas e portas do cômodo.
+- **Níveis de detalhe** (`simplify.ts`): versões com menos polígonos, geradas dos mesmos modelos.
+- **Instâncias** (`models.ts`): objetos iguais saem numa chamada só, e a lista só vai à placa quando muda.
+- **Interiores sob demanda**, sombra e céu calculados uma vez, e só os 8 lampiões mais próximos iluminam.
+- **Resolução adaptável** (`pace.ts`): de 100% a 50% se faltar desempenho, e volta quando reduzir não ajuda.
+
+Medido de dia, 1280x800, RTX 5060, cidade `dev-town-3`: de 6,34 milhões para cerca de 0,5 milhão de triângulos e de 729 para 140 a 216
+chamadas por quadro. A visão de cima não foi alterada em desempenho.

@@ -13,6 +13,7 @@ export function Coach() {
   const { game } = useServices();
   const on = useSettings((s) => s.tips);
   const walked = useSettings((s) => s.walked);
+  const street = useMatch((s) => s.settings !== null && s.settings.camera.view !== 'iso');
   const phase = useMatch((s) => s.phase?.phase);
   const self = useMatch((s) => s.self);
   const you = useMatch((s) => s.you);
@@ -45,7 +46,7 @@ export function Coach() {
   const has = (id: string) => self.statuses.some((s) => s.id === id);
   const advice = advise({
     phase, crisis: crisis && { kind: crisis.kind, warning: now < crisis.strikesAt }, indoors: game.town.value?.map.areas.some((a) => a.id === place && a.buildingId !== null) ?? false, bucket: carrying === 'bucket', task: self.task !== null,
-    body: body !== null, trapped: has('trapped'), alive: self.alive, jailed, faction: self.faction, you, walked, hidden: has('hidden'), detained: has('detained'), aiming, errand, via, atErrand, trial,
+    body: body !== null, trapped: has('trapped'), alive: self.alive, jailed, faction: self.faction, you, walked, street, hidden: has('hidden'), detained: has('detained'), aiming, errand, via, atErrand, trial,
     ability: free >= 0 ? { nameKey: slots[free]!.def.nameKey, key: free + 1 } : null,
   });
   if (!advice) return null;

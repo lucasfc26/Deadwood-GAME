@@ -1,4 +1,4 @@
-import { BEARD_STYLES, BODY_TYPES, FACE_STYLES, GAME_MODES, MAP_SIZES, HAIR_COLORS, HAIR_STYLES, MAX_TEAMS, ROLE_IDS, SABOTAGE_IDS, SKIN_TONES, TOWN_EVENT_IDS } from '@deadwood/shared';
+import { BEARD_STYLES, BODY_TYPES, FACE_STYLES, GAME_MODES, MAP_SIZES, HAIR_COLORS, HAIR_STYLES, MAX_TEAMS, ROLE_IDS, SABOTAGE_IDS, SKIN_TONES, TOWN_EVENT_IDS, VIEW_MODES, ZOOM } from '@deadwood/shared';
 import { z } from 'zod';
 
 /**
@@ -103,6 +103,7 @@ export const MatchSettingsSchema = z.object({
   sabotage: z.object({ enabled: z.array(z.enum(SABOTAGE_IDS)).max(SABOTAGE_IDS.length), cooldown: seconds(15, 180), seconds: seconds(40, 180) }),
   meetings: z.object({ bells: z.number().int().min(0).max(5), cooldown: seconds(5, 120) }),
   map: z.enum(MAP_SIZES),
+  camera: z.object({ view: z.enum(VIEW_MODES), zoom: z.number().min(ZOOM.MIN).max(ZOOM.MAX).nullable() }),
   composition: z.object({
     town: z.number().int().min(1).max(11), gang: z.number().int().min(1).max(5), neutral: z.number().int().min(0).max(5),
   }).nullable(),

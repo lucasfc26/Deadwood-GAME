@@ -14,7 +14,7 @@ import { MODE_ICON } from './CreateRoom';
 import { wornId } from '../wardrobe';
 import { EffectLayer } from './Flourish';
 import { HorseTag } from './ItemCard';
-import { formatSeconds, SettingsEditor } from './SettingsEditor';
+import { formatSeconds, formatZoom, SettingsEditor } from './SettingsEditor';
 
 async function copy(text: string, doneKey: string) {
   const flash = useUi.getState().flash;
@@ -66,7 +66,7 @@ function Rules({ room, onOpen }: { room: RoomState; onOpen: () => void }) {
     <button type="button" className="rules-card" onClick={onOpen}>
       <Icon name={MODE_ICON[s.mode]} size="2rem" />
       <span><b>{t(`mode.${s.mode}`)}</b>
-        <small>{isShootout(s.mode) ? t('lobby.duelRules', { sides: s.mode === 'rescue' ? t('set.duel.two') : s.shootout.teams === 0 ? t('set.duel.solo') : t('set.duel.nTeams', { n: s.shootout.teams }), lives: s.shootout.lives, magazine: s.shootout.magazine, minutes: s.shootout.minutes }) : t('lobby.rules', { day: formatSeconds(s.durations.day), night: formatSeconds(s.durations.night), vote: t(s.voting.open ? 'lobby.voteOpen' : 'lobby.voteSecret') })}{' · '}{t('lobby.map', { size: t(`set.map.${townSizeFor(s.map, Math.max(minPlayersOf(s.mode), room.members.length))}`) })}</small></span>
+        <small>{isShootout(s.mode) ? t('lobby.duelRules', { sides: s.mode === 'rescue' ? t('set.duel.two') : s.shootout.teams === 0 ? t('set.duel.solo') : t('set.duel.nTeams', { n: s.shootout.teams }), lives: s.shootout.lives, magazine: s.shootout.magazine, minutes: s.shootout.minutes }) : t('lobby.rules', { day: formatSeconds(s.durations.day), night: formatSeconds(s.durations.night), vote: t(s.voting.open ? 'lobby.voteOpen' : 'lobby.voteSecret') })}{' · '}{t('lobby.map', { size: t(`set.map.${townSizeFor(s.map, Math.max(minPlayersOf(s.mode), room.members.length))}`) })}{' · '}{t(`set.view.${s.camera.view}`)}{s.camera.view === 'iso' ? ` (${s.camera.zoom === null ? t('lobby.zoomFree') : formatZoom(s.camera.zoom)})` : null}</small></span>
       <span className="rules-more">{t(editable ? 'lobby.editRules' : 'lobby.seeRules')}<Icon name="right" /></span>
     </button>
   );

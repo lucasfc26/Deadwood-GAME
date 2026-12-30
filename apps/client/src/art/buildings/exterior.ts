@@ -23,6 +23,10 @@ export interface Exterior {
   wall: { kind: WallKind; c: number };
   trim: number;
   height: number;
+  /** Only when built to be walked around: everything that closes the windows, apart from their frames. */
+  glass?: THREE.InstancedBufferGeometry;
+  /** Same case: the doors again, open. */
+  openDoors?: ShellDoor[];
 }
 
 interface Look { wall: WallKind; c: number; trim: number; roof: number; accent: number; door: number }
@@ -68,10 +72,13 @@ function crooked(b: Building): (p: [number, number, number]) => void {
   };
 }
 
-export function buildExterior(p: BuildingPlan, d: Decals): Exterior {
+/** `round`: dressed on its four sides, with real holes for doors and windows, instead of only on the two an isometric camera sees. */
+export function buildExterior(p: BuildingPlan, d: Decals, round = false): Exterior {
   const bd = p.building, L = lookOf(bd), v = bd.variant, front: Side = bd.front === 'E' ? 'E' : 'S', side: Side = front === 'S' ? 'E' : 'S';
   const seed = hashString(bd.id) ^ (v * 7919), b = new Builder(false, seed);
   b.warp = crooked(bd);
+  const glass = new Builder(false, seed), openDoors: ShellDoor[] = [];
+  glass.warp = b.warp;
   const W = faceWidth(p, front), D = faceWidth(p, side), H = topOf(bd), key = `sign:${bd.id}`;
   const posts: Exterior['posts'] = [], panes: Pane[] = [], doors: ShellDoor[] = [];
   const addPost = (u: number, out: number, build: (q: Builder) => void): void => {
@@ -85,11 +92,11 @@ export function buildExterior(p: BuildingPlan, d: Decals): Exterior {
 
   // ---- hidden back walls only close the volume and cast shadows
   const plain = wood(shade(L.c, 0.7));
-  for (const s of ['N', 'W'] as const) onFace(b, p, s, () => b.box(faceWidth(p, s) / 2, H / 2, -0.06, faceWidth(p, s), H, 0.1, plain, { bevel: 0.002 }));
+  if (!round) for (const s of ['N', 'W'] as const) onFace(b, p, s, () => b.box(faceWidth(p, s) / 2, H / 2, -0.06, faceWidth(p, s), H, 0.1, plain, { bevel: 0.002 }));
 
   // ---- visible walls
   const win: WindowStyle = windowStyle(bd, L);
-  for (const s of ['S', 'E'] as const) {
+  for (const s of round ? (['S', 'E', 'N', 'W'] as const) : (['S', 'E'] as const)) {
     const w = faceWidth(p, s), list = p.faces[s], isFront = s === front;
     onFace(b, p, s, () => {
       cladding(b, L.wall, L.c, w, base, H, holesOf(list), bd.kind === 'church' || bd.kind === 'bank' ? 0.05 : 0.13);
@@ -100,13 +107,19 @@ export function buildExterior(p: BuildingPlan, d: Decals): Exterior {
       if (bd.storeys === 2) b.box(w / 2, STOREY - 0.04, 0.03, w, 0.16, 0.09, trim, { bevel: 0.018 });
       // it stays under the slope of the roof, which is already lower where the board sticks out
       b.box(w / 2, H - 0.17, 0.03, w, 0.18, 0.09, L.wall === 'stone' ? stone(L.trim) : trim, { bevel: 0.018 });
-      for (const o of list) opening(b, d, p, s, o, L, win, isFront, panes);
+      for (const o of list) if (!round || o.type === 'door') opening(b, d, p, s, o, L, win, isFront, panes, round);
       if (!isFront) sideDressing(b, d, p, s, w, L, list);
     });
-    for (const o of list) if (o.type === 'door' && o.door && o.level === 0) {
+    // the glass is a mesh of its own, in the very same place
+    if (round) for (const o of list) if (o.type === 'window') onFace(b, p, s, () => onFace(glass, p, s, () => windowUnit(b, d, o.u, o.level * STOREY, win, glass)));
+    for (const o of list) if (o.type === 'door' && o.door && (o.level === 0 || round)) {
       const q = new Builder(false, seed);
-      onFace(q, p, s, () => doorLeaves(q, o.u, 0, (o.door as Door).style, L.door, false));
+      onFace(q, p, s, () => doorLeaves(q, o.u, o.level * STOREY, (o.door as Door).style, L.door, false));
       doors.push({ door: o.door, side: s, u: o.u, geometry: q.build() });
+      if (!round) continue;
+      const r = new Builder(false, seed);
+      onFace(r, p, s, () => doorLeaves(r, o.u, o.level * STOREY, (o.door as Door).style, L.door, true));
+      openDoors.push({ door: o.door, side: s, u: o.u, geometry: r.build() });
     }
   }
 
@@ -250,7 +263,7 @@ export function buildExterior(p: BuildingPlan, d: Decals): Exterior {
     }
   }
   if (b.warp) b.warp = null;
-  return { shell: b.build(), posts, doors, panes, wall: { kind: L.wall, c: L.c }, trim: L.trim, height };
+  return { shell: b.build(), posts, doors, panes, wall: { kind: L.wall, c: L.c }, trim: L.trim, height, ...(round ? { glass: glass.build(), openDoors } : {}) };
 }
 
 function windowStyle(bd: Building, L: Look): WindowStyle {
@@ -267,7 +280,7 @@ function windowStyle(bd: Building, L: Look): WindowStyle {
   }
 }
 
-function opening(b: Builder, d: Decals, p: BuildingPlan, s: Side, o: Opening, L: Look, win: WindowStyle, front: boolean, panes: Pane[]): void {
+function opening(b: Builder, d: Decals, p: BuildingPlan, s: Side, o: Opening, L: Look, win: WindowStyle, front: boolean, panes: Pane[], round = false): void {
   const y = o.level * STOREY;
   if (o.type === 'window') {
     windowUnit(b, d, o.u, y, win);
@@ -275,8 +288,8 @@ function opening(b: Builder, d: Decals, p: BuildingPlan, s: Side, o: Opening, L:
     panes.push({ side: s, x: at.x, y: at.y, z: y + (WIN_Y0 + WIN_Y1) / 2, w: WIN_W, h: WIN_Y1 - WIN_Y0 });
     return;
   }
-  doorFrame(b, o.u, y, L.trim, { hood: true, reveal: true });
-  if (o.door) doorLeaves(b, o.u, y, o.door.style, L.door, true); // seen through the doorway when the closed leaf is hidden
+  doorFrame(b, o.u, y, L.trim, { hood: true, reveal: !round });
+  if (o.door && !round) doorLeaves(b, o.u, y, o.door.style, L.door, true); // seen through the doorway when the closed leaf is hidden
   if (front && o.door?.kind === 'main') b.box(o.u + 0.5, y + 0.015, 0.22, 0.8, 0.03, 0.3, surf(0x8a5a3c, TEX.hay, { spec: 0.02 }), { bevel: 0.008 });
 }
 

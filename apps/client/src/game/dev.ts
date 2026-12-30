@@ -61,7 +61,7 @@ const view = new DeadwoodView(el('game'), {
     onReady: () => undefined,
   },
 });
-let options = { zoom: num('zoom', 1), reducedMotion: false, shadows: true, quality: (q.get('q') ?? 'high') as 'low' | 'medium' | 'high' };
+let options = { zoom: num('zoom', 1), look: 1, reducedMotion: false, shadows: true, quality: (q.get('q') ?? 'high') as 'low' | 'medium' | 'high' };
 view.setOptions(options);
 
 const building = (kind: string): Building => {

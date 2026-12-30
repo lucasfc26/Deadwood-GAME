@@ -73,7 +73,9 @@ async function stage(): Promise<void> {
   if (!scene) return;
   const players = Number(q.get('players') ?? 9);
   back.auto = q.has('auto');
-  back.setRoom({ ...back.makeRoom(players), status: 'playing' });
+  const mode = (q.get('mode') ?? 'story') as Parameters<DevBackend['makeRoom']>[1], room = back.makeRoom(players, mode), view = q.get('view') as 'iso' | 'third' | 'first' | null;
+  if (view) room.settings.camera = { ...room.settings.camera, view };
+  back.setRoom({ ...room, status: 'playing' });
   let m = back.newMatch({ players, role: role ?? scene.role, seed: q.get('seed') ?? 'dev', town: q.get('town') ?? 'dev-town-3' });
   for (let i = 0; i < 12 && !m.skip(scene.when); i++) m = back.newMatch({ players, role: role ?? scene.role, seed: `${q.get('seed') ?? 'dev'}-${i}`, town: q.get('town') ?? 'dev-town-3' });
   m.go(back.emit, { frozen: !q.has('live') && screen !== 'verdict' && screen !== 'verdict-free', auto: back.auto });

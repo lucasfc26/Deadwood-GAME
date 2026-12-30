@@ -45,6 +45,11 @@ describe('rooms', () => {
 
     await host.send('room:settings', { settings: { ...defaultSettings('chaos'), maxPlayers: 5 } });
     await second.waitFor('room:state', (r) => r?.settings.mode === 'chaos' && r.settings.maxPlayers === 5);
+    // The view is the host's choice, everybody gets it, and nobody can ask for a distance outside the limits.
+    const seen = { ...defaultSettings('chaos'), maxPlayers: 5 };
+    await host.send('room:settings', { settings: { ...seen, camera: { view: 'first', zoom: null } } });
+    await second.waitFor('room:state', (r) => r?.settings.camera.view === 'first' && r.settings.camera.zoom === null);
+    expect(await host.send('room:settings', { settings: { ...seen, camera: { view: 'iso', zoom: 0.1 } } })).toMatchObject({ ok: false });
     await host.send('room:kick', { playerId: third.id });
     expect(await third.waitFor('room:closed')).toEqual({ reason: { key: 'room.kicked' } });
     await third.waitFor('room:state', (r) => r === null);

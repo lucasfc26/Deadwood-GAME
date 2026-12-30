@@ -65,36 +65,39 @@ function dressing(b: Builder, s: RoomStyle, a: number, e: number, y0: number, y1
 }
 
 /** North and west walls of one storey, seen from inside, at full height. Built with the floor at y = 0. */
-export function buildBackWalls(p: BuildingPlan, level: Level, d: Decals): THREE.InstancedBufferGeometry {
+/** `round`: the four walls, thin enough to share the space with the facade and with real holes for windows. */
+export function buildBackWalls(p: BuildingPlan, level: Level, d: Decals, round = false): THREE.InstancedBufferGeometry {
   const bd = p.building, seed = hashString(bd.id), b = new Builder(false, seed + level);
-  for (const side of ['N', 'W'] as const) {
+  for (const side of round ? (['N', 'W', 'S', 'E'] as const) : (['N', 'W'] as const)) {
     const w = faceWidth(p, side), list = p.faces[side].filter((o) => o.level === level);
     // room frame: x along the wall, z into the room
-    const run = (fn: () => void): void => { if (side === 'N') b.at(p.x0, 0, p.y0 + 0.08, fn); else b.at(p.x0 + 0.08, 0, p.y1, fn, 90); };
+    const run = (fn: () => void): void => { if (side === 'N') b.at(p.x0, 0, p.y0 + 0.08, fn); else if (side === 'W') b.at(p.x0 + 0.08, 0, p.y1, fn, 90); else if (side === 'S') b.at(p.x1, 0, p.y1 - 0.08, fn, 180); else b.at(p.x1 - 0.08, 0, p.y0, fn, -90); };
     const local: Opening[] = list.map((o) => ({ ...o, level: 0, u: w - 1 - o.u })), holes = holesOf(local);
     run(() => {
       // structure behind the paper, with its cut face on top
       for (let i = 0; i < w; i++) {
-        const o = local.find((q) => q.u === i), h = holes[local.indexOf(o as Opening)], tx = side === 'N' ? p.x0 + i + 0.5 : p.x0 + 0.5, ty = side === 'N' ? p.y0 + 0.5 : p.y1 - i - 0.5;
-        const room = roomAt(bd, level, tx, ty), s = roomStyle(room?.kind, room ? hashString(room.id) : 0), core = paint(shade(s.paper, 0.6)), z = -0.1;
-        const slab = (a: number, e: number, y0: number, y1: number): void => { if (e - a > 0.01 && y1 - y0 > 0.01) { b.box((a + e) / 2, (y0 + y1) / 2, z, e - a, y1 - y0, 0.17, core, { bevel: 0.001 }); dressing(b, s, a, e, y0, y1, true); } };
+        const o = local.find((q) => q.u === i), h = holes[local.indexOf(o as Opening)], tx = side === 'N' ? p.x0 + i + 0.5 : side === 'W' ? p.x0 + 0.5 : side === 'S' ? p.x1 - i - 0.5 : p.x1 - 0.5, ty = side === 'N' ? p.y0 + 0.5 : side === 'W' ? p.y1 - i - 0.5 : side === 'S' ? p.y1 - 0.5 : p.y0 + i + 0.5;
+        const room = roomAt(bd, level, tx, ty), s = roomStyle(room?.kind, room ? hashString(room.id) : 0), core = paint(shade(s.paper, 0.6)), z = round ? -0.045 : -0.1, deep = round ? 0.06 : 0.17;
+        const slab = (a: number, e: number, y0: number, y1: number): void => { if (e - a > 0.01 && y1 - y0 > 0.01) { b.box((a + e) / 2, (y0 + y1) / 2, z, e - a, y1 - y0, deep, core, { bevel: 0.001 }); dressing(b, s, a, e, y0, y1, true); } };
         if (!h) slab(i, i + 1, 0, STOREY);
         else { slab(i, h.u0, 0, STOREY); slab(h.u1, i + 1, 0, STOREY); slab(h.u0, h.u1, h.y1, STOREY); if (h.y0 > 0) slab(h.u0, h.u1, 0, h.y0); }
-        if (o?.type === 'window') innerWindow(b, i, s, room?.kind === 'nave' ? d.uv(`glass${seed % 3}`) : null, hashString(bd.id + (room?.id ?? '')));
+        if (o?.type === 'window') innerWindow(b, i, s, room?.kind === 'nave' ? d.uv(`glass${seed % 3}`) : null, hashString(bd.id + (room?.id ?? '')), round);
         if (o?.type === 'door') doorFrame(b, i, 0, s.trim, { hood: true, thick: 0.09 });
         // pilaster where two rooms meet
-        const nx = side === 'N' ? roomAt(bd, level, tx - 1, ty) : roomAt(bd, level, tx, ty + 1); if (i > 0 && nx && room && nx.id !== room.id) b.box(i, STOREY / 2, 0.0, 0.14, STOREY, 0.09, coat(s.trim, 0.04), { grain: 'y', bevel: 0.015 });
+        const nx = side === 'N' ? roomAt(bd, level, tx - 1, ty) : side === 'W' ? roomAt(bd, level, tx, ty + 1) : side === 'S' ? roomAt(bd, level, tx + 1, ty) : roomAt(bd, level, tx, ty - 1); if (i > 0 && nx && room && nx.id !== room.id) b.box(i, STOREY / 2, 0.0, 0.14, STOREY, 0.09, coat(s.trim, 0.04), { grain: 'y', bevel: 0.015 });
       }
-      b.box(w / 2, STOREY + 0.012, -0.09, w + 0.02, 0.05, 0.22, wood(CAP, 0.06), { bevel: 0.01 });
+      if (!round) b.box(w / 2, STOREY + 0.012, -0.09, w + 0.02, 0.05, 0.22, wood(CAP, 0.06), { bevel: 0.01 });
     });
   }
-  b.box(p.x0, STOREY / 2, p.y0, 0.2, STOREY + 0.05, 0.2, wood(CAP, 0.05), { grain: 'y' });
+  if (!round) b.box(p.x0, STOREY / 2, p.y0, 0.2, STOREY + 0.05, 0.2, wood(CAP, 0.05), { grain: 'y' });
   return b.build();
 }
-function innerWindow(b: Builder, u: number, s: RoomStyle, glass: readonly [number, number, number, number] | null, seed: number): void {
+function innerWindow(b: Builder, u: number, s: RoomStyle, glass: readonly [number, number, number, number] | null, seed: number, round = false): void {
   const c = u + 0.5, y0 = WIN_Y0, y1 = WIN_Y1, h = y1 - y0, m = (y0 + y1) / 2, w = WIN_W, f = coat(s.trim, 0.04, { spec: 0.2 });
   if (glass) b.quad([c - w / 2, y0, -0.07], [c + w / 2, y0, -0.07], [c + w / 2, y1, -0.07], [c - w / 2, y1, -0.07], surf(0xffffff, TEX.decal, { glow: 0.55 }), glass);
-  else for (let i = 0; i < 4; i++) b.quad([c - w / 2, y0 + (h * i) / 4, -0.07], [c + w / 2, y0 + (h * i) / 4, -0.07], [c + w / 2, y0 + (h * (i + 1)) / 4, -0.07], [c - w / 2, y0 + (h * (i + 1)) / 4, -0.07], glassy([0xe0b888, 0xecd2a4, 0xf0e2c0, 0xdfe6da][i] as number, 0.5));
+  else if (round) { // the thickness of the wall, seen through the hole
+    for (const k of [1, -1]) b.box(c + k * (w / 2 + 0.02), m, -0.06, 0.05, h + 0.06, 0.16, f, { bevel: 0.004 }); for (const y of [y0 - 0.02, y1 + 0.02]) b.box(c, y, -0.06, w + 0.08, 0.05, 0.16, f, { bevel: 0.004 });
+  } else for (let i = 0; i < 4; i++) b.quad([c - w / 2, y0 + (h * i) / 4, -0.07], [c + w / 2, y0 + (h * i) / 4, -0.07], [c + w / 2, y0 + (h * (i + 1)) / 4, -0.07], [c - w / 2, y0 + (h * (i + 1)) / 4, -0.07], glassy([0xe0b888, 0xecd2a4, 0xf0e2c0, 0xdfe6da][i] as number, 0.5));
   b.box(c, m, -0.045, 0.035, h, 0.035, f, { grain: 'y' }); b.box(c, y0 + h * 0.52, -0.045, w, 0.04, 0.035, f);
   for (const k of [1, -1]) b.box(c + k * (w / 2 + 0.035), m, 0.02, 0.09, h + 0.06, 0.06, f, { grain: 'y', bevel: 0.012 });
   b.box(c, y1 + 0.045, 0.025, w + 0.2, 0.1, 0.075, f, { bevel: 0.012 }); b.box(c, y0 - 0.03, 0.05, w + 0.2, 0.06, 0.14, f, { bevel: 0.012 });
@@ -172,3 +175,59 @@ export function buildDoorLeaf(axis: Axis, style: DoorStyle, c: number, open: boo
 }
 /** Height of a doorway, for whoever aligns things with it. */
 export const DOORWAY = DOOR_H;
+
+/** Partitions at full height, dressed for the room on either side, and the ceiling of a storey. For whoever walks among them. */
+export function buildPartitions(map: TownMap, p: BuildingPlan, level: Level): THREE.InstancedBufferGeometry {
+  const bd = p.building, b = new Builder(false, hashString(bd.id) + 91 + level);
+  const mine = p.inner.filter((e) => e.level === level);
+  const sides = (e: { x: number; y: number; side: Axis }) => [roomAt(bd, level, e.x + 0.5, e.y + 0.5), e.side === 'N' ? roomAt(bd, level, e.x + 0.5, e.y - 0.5) : roomAt(bd, level, e.x - 0.5, e.y + 0.5)] as const;
+  // rooms that a barred door joins are separated by bars all along
+  const pair = (e: { x: number; y: number; side: Axis }): string => sides(e).map((r) => r?.id ?? '').sort().join('|');
+  const barred = new Set(mine.filter((e) => e.door?.style === 'bars').map(pair));
+  for (const e of mine) {
+    const [near, far] = sides(e), face = (fn: () => void): void => { if (e.side === 'N') b.at(e.x, 0, e.y, fn); else b.at(e.x, 0, e.y + 1, fn, 90); };
+    const style = (r: typeof near): RoomStyle => roomStyle(r?.kind, r ? hashString(r.id) : 0), a = style(near), z = style(far);
+    if (barred.has(pair(e))) {
+      const f = iron(0x57504a);
+      face(() => {
+        if (!e.door) { b.box(0.5, 0.09, 0, 1.0, 0.18, 0.16, stone(0x9a8c7c), { bevel: 0.02 }); for (const y of [0.3, 1.15, 2.0]) b.box(0.5, y, 0, 1.0, 0.055, 0.045, f, { bevel: 0.01 }); for (let i = 0; i < 7; i++) b.rod([(i + 0.5) / 7, 0.16, 0], [(i + 0.5) / 7, 2.1, 0], 0.018, 0.018, 7, f); b.box(0, 1.08, 0, 0.075, 2.16, 0.075, f, { grain: 'y' }); }
+        else { for (const x of [0.035, 0.965]) b.box(x, 1.08, 0, 0.08, 2.16, 0.09, f, { grain: 'y' }); }
+        b.box(0.5, 2.13, 0, 1, 0.09, 0.09, f); b.box(0.5, 2.36, 0, 1.0, 0.42, 0.12, paint(shade(a.paper, 0.75)), { bevel: 0.002 });
+      });
+      continue;
+    }
+    const wall = (x0: number, x1: number, y0: number, y1: number): void => {
+      face(() => {
+        b.box((x0 + x1) / 2, (y0 + y1) / 2, 0, x1 - x0, y1 - y0, 0.09, paint(shade(a.paper, 0.6)), { bevel: 0.001 });
+        b.at(0, 0, 0.055, () => dressing(b, a, x0, x1, y0, y1, true));
+        b.at(1, 0, -0.055, () => dressing(b, z, 1 - x1, 1 - x0, y0, y1, true), 180);
+      });
+    };
+    if (!e.door) { wall(0, 1, 0, STOREY); continue; }
+    const g = (1 - DOOR_W) / 2 - 0.02;
+    wall(0, g, 0, STOREY); wall(1 - g, 1, 0, STOREY); wall(g, 1 - g, DOOR_H + 0.02, STOREY);
+    face(() => { doorFrame(b, 0, 0, a.trim, { thick: 0.1 }); b.box(0.5, 0.01, 0, DOOR_W, 0.02, 0.2, wood(shade(a.trim, 0.6)), { bevel: 0.006 }); });
+  }
+  // the storey above, seen from below: open where its floor is, over the stairs
+  const above = level === 0 && bd.storeys === 2 ? map.floors[1] : null, y = STOREY - 0.05, boards = surf(0x9a7352, TEX.wood, { spec: 0.08 });
+  const { x: rx, y: ry, w, h } = bd.rect, covered = (x: number, q: number): boolean => !above || (above[q * map.width + x] ?? 0) !== 0;
+  for (let q = ry; q < ry + h; q++) for (let x = rx, from = -1; x <= rx + w; x++) {
+    const on = x < rx + w && covered(x, q);
+    if (on && from < 0) from = x;
+    if (!on && from >= 0) { for (let i = 0; i < 3; i++) b.box((from + x) / 2, y, q + (i + 0.5) / 3, x - from, 0.04, 0.327, { ...boards, c: shade(0x9a7352, 0.9 + (((q * 3 + i) * 37) % 11) / 50) }, { bevel: 0.004 }); if (q % 2 === ry % 2) b.box((from + x) / 2, y - 0.09, q + 0.5, x - from, 0.15, 0.13, wood(0x6f4f3a, 0.06), { grain: 'x', bevel: 0.012 }); from = -1; }
+  }
+  return b.build();
+}
+/** Both states of every inner door of a storey, already in place. */
+export function buildInnerDoors(p: BuildingPlan, level: Level, c: number): { door: NonNullable<BuildingPlan['inner'][number]['door']>; closed: THREE.InstancedBufferGeometry; open: THREE.InstancedBufferGeometry }[] {
+  return p.inner.flatMap((e) => {
+    const { door } = e;
+    if (e.level !== level || !door) return [];
+    const make = (open: boolean): THREE.InstancedBufferGeometry => {
+      const b = new Builder(false, 9);
+      b.at(e.x, 0, e.y, () => onEdge(b, e.side, () => doorLeaves(b, 0, 0, door.style, c, open)));
+      return b.build();
+    };
+    return [{ door, closed: make(false), open: make(true) }];
+  });
+}

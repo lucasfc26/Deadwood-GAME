@@ -20,6 +20,8 @@ export interface CoachInput {
   trapped: boolean;
   /** Has this person ever walked? */
   walked: boolean;
+  /** Seen from the street, where the mouse looks around. */
+  street?: boolean;
   hidden: boolean;
   detained: boolean;
   aiming: boolean;
@@ -59,7 +61,7 @@ export function advise(c: CoachInput): Advice | null {
   if (c.body) return say('skull', c.faction === 'GANG' ? 'bodyGang' : 'body');
   // The job explains itself.
   if (c.task) return null;
-  if (!c.walked) return say('footprint', 'move');
+  if (!c.walked) return say('footprint', c.street ? 'moveStreet' : 'move');
   if (c.hidden) return say('witness', 'hidden');
   if (c.detained) return say('handcuffs', 'detained');
   if (c.faction === 'GANG' && c.ability) return say('knife', 'ability', { ability: { key: c.ability.nameKey }, n: c.ability.key });

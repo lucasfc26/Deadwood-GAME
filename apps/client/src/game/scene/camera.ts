@@ -28,6 +28,8 @@ export class CameraRig {
   private trauma = 0;
   private cut = true;
   baseZoom = 1;
+  /** Set by the host for everybody: neither the wheel nor the personal setting changes it. */
+  fixed: number | null = null;
   reducedMotion = false;
 
   constructor(private readonly view: ViewTransform, private mapWidth: number, private mapHeight: number) {}
@@ -54,7 +56,7 @@ export class CameraRig {
     const v = this.view;
     const cssHeight = v.height / v.dpr;
     const screenFit = Math.max(0.7, Math.min(1.5, cssHeight / 960));
-    const own = Math.max(ZOOM_MIN * 0.8, Math.min(2.2, this.baseZoom * this.wheel)) * screenFit;
+    const own = Math.max(ZOOM_MIN * 0.8, Math.min(2.2, this.fixed ?? this.baseZoom * this.wheel)) * screenFit;
 
     if (focus) this.lastFocus = focus;
     const f = this.lastFocus;

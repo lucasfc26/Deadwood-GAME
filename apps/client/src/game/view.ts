@@ -202,7 +202,7 @@ export class DeadwoodView implements GameView {
     this.inputEnabled = enabled;
     this.controls?.setEnabled(enabled);
   }
-  setOptions(o: { zoom: number; reducedMotion: boolean; shadows: boolean; quality: Quality }): void {
+  setOptions(o: { zoom: number; look: number; reducedMotion: boolean; shadows: boolean; quality: Quality }): void {
     this.zoom = o.zoom;
     this.quality = o.quality;
     this.options.shadows = o.shadows;

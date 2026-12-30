@@ -12,6 +12,7 @@ const trial = (o: object) => ({ stage: 'discussion', accusationsLeft: 1, speaker
 describe('advice', () => {
   const cases: [string, Partial<CoachInput>, string | null][] = [
     ['somebody new', { walked: false }, 'coach.move'],
+    ['somebody new in the street', { walked: false, street: true }, 'coach.moveStreet'],
     ['with an errand to do', {}, 'coach.errand'],
     ['in front of its object', { atErrand: true }, 'coach.errandHere'],
     ['with the errand done', { errand: { ...errand, done: true } }, 'coach.free'],

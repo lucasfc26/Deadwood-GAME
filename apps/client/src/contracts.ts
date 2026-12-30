@@ -92,6 +92,100 @@ export interface ArtBaker {
    * `scene: 'menu'` stages a cinematic street at sunset behind the characters.
    */
   mountStage(canvas: HTMLCanvasElement, opts: { scene: 'menu' | 'closeup' }): ArtStage;
+  /** The whole town as geometry, drawn on every frame: for the views from the street. */
+  mountTown(canvas: HTMLCanvasElement, map: TownMap, onProgress?: (fraction: number) => void): Promise<LiveTown>;
+  dispose(): void;
+}
+
+/** Shapes a `LiveSprites` batch can draw. */
+export type LiveShape = 'dot' | 'puff' | 'flame' | 'spark' | 'ring' | 'sole' | 'flake' | 'dash';
+/** Camera-facing pictures, all in one draw call; the list is refilled on every frame. Heights (`z`) are in world units. */
+export interface LiveSprites {
+  /** `flat`: lying on the floor, turned by `spin` radians. */
+  add(shape: LiveShape, x: number, y: number, z: number, size: number, color: number, alpha: number, o?: { glow?: boolean; flat?: boolean; spin?: number }): void;
+  line(a: readonly [number, number, number], b: readonly [number, number, number], width: number, color: number, alpha: number, glow?: boolean): void;
+}
+/** Somebody standing in a live town. */
+export interface LiveBody {
+  x: number;
+  y: number;
+  z: number;
+  /** Radians; 0 looks towards +y, a quarter turn towards +x. */
+  yaw: number;
+  alpha: number;
+  look: 'clear' | 'dark' | 'ghost';
+  indoors: boolean;
+  /** The one whose eyes the camera is in. */
+  hidden: boolean;
+  /** Top of the head, in world units. */
+  readonly height: number;
+  /** `rate`: speed of the clip. `atEnd` skips to its last frame. */
+  play(anim: AnimId, rate: number, atEnd?: boolean): void;
+}
+export type LiveItem = 'bucket' | 'sack' | 'letter' | 'crate' | 'bottle' | 'bundle' | 'flowers' | 'revolver' | 'trap' | 'trapShut';
+export interface LiveFrame {
+  /** World x, height, world y. */
+  eye: readonly [number, number, number];
+  /** Radians, as in `LiveBody`; `pitch` is positive upwards. */
+  yaw: number;
+  pitch: number;
+  /** Vertical field of view, radians. */
+  fov: number;
+  time: number;
+  dtMs: number;
+  /** Where the player stands: darkness is measured from here. */
+  x: number;
+  y: number;
+  level: Level;
+  buildingId: string | null;
+  sight: number;
+  ambient: readonly [number, number, number];
+  haze: readonly [number, number, number];
+  hazeAmount: number;
+  /** 0 = lamps off, 1 = full night. */
+  night: number;
+  sun: number;
+  /** Lightning, 0..1. */
+  flash: number;
+  /** Snow lying on the ground, 0..1. */
+  snow: number;
+  /** Light the player carries. */
+  lantern: boolean;
+  dark: ReadonlySet<string>;
+  /** Street lamps put out by somebody. */
+  lampLit: (x: number, y: number) => boolean;
+  /** More light than the lamps give: x, height, y, radius, colour. */
+  lights: readonly { x: number; z: number; y: number; r: number; color: number; power: number; indoors: boolean }[];
+  /** Things to outline in yellow. */
+  mark: { x: number; y: number; level: Level; refId: string | null } | null;
+}
+export interface LiveStats {
+  calls: number;
+  triangles: number;
+  /** Models with something in view, and those skipped because they were behind, too far or behind closed doors. */
+  drawn: number;
+  skipped: number;
+  /** Render pixels per CSS pixel right now. */
+  resolution: number;
+  fps: number;
+}
+export interface LiveTown {
+  readonly minimap: HTMLCanvasElement;
+  readonly mapScale: number;
+  readonly sprites: LiveSprites;
+  readonly stats: LiveStats;
+  resize(width: number, height: number, dpr: number): void;
+  setQuality(q: 'low' | 'medium' | 'high'): void;
+  setDoor(id: string, open: boolean): void;
+  addBody(a: Appearance): LiveBody;
+  removeBody(b: LiveBody): void;
+  /** Something held or lying around, for this frame only. */
+  item(kind: LiveItem, x: number, y: number, z: number, yaw: number, scale?: number): void;
+  render(f: LiveFrame): void;
+  /** Point of the canvas in CSS pixels; false when it is behind the camera. */
+  project(x: number, y: number, z: number, out: { x: number; y: number }): boolean;
+  /** Development: turns the optimisations off to compare. */
+  tune(o: { cull?: boolean; lod?: boolean }): void;
   dispose(): void;
 }
 export interface ArtStage {
@@ -180,7 +274,7 @@ export interface GameView {
   say(playerId: string, text: string): void;
   /** False while a text field has focus or a modal is open. */
   setInputEnabled(enabled: boolean): void;
-  setOptions(o: { zoom: number; reducedMotion: boolean; shadows: boolean; quality: 'low' | 'medium' | 'high' }): void;
+  setOptions(o: { zoom: number; look: number; reducedMotion: boolean; shadows: boolean; quality: 'low' | 'medium' | 'high' }): void;
   destroy(): void;
 }
 export type CreateArtBaker = () => ArtBaker;

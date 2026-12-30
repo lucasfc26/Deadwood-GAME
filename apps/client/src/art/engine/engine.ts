@@ -72,9 +72,9 @@ export class Engine {
   private readonly white = whiteTexture();
   readonly maxAniso: number;
 
-  constructor(opts: { canvas?: HTMLCanvasElement; bake: boolean; antialias?: boolean }) {
+  constructor(opts: { canvas?: HTMLCanvasElement; bake: boolean; antialias?: boolean; stencil?: boolean; alpha?: boolean }) {
     this.canvas = opts.canvas ?? document.createElement('canvas');
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: opts.antialias ?? false, premultipliedAlpha: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, alpha: opts.alpha ?? true, stencil: opts.stencil ?? false, antialias: opts.antialias ?? false, premultipliedAlpha: true, powerPreference: 'high-performance' });
     const r = this.renderer;
     r.autoClear = false;
     r.outputColorSpace = THREE.LinearSRGBColorSpace; // shaders encode sRGB themselves so MSAA resolves in display space
