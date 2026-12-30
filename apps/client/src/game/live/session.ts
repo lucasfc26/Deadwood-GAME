@@ -323,7 +323,7 @@ export class LiveSession {
     me.own = this.hands.update(dt, {
       eye: this.boom.eye, yaw: controls.yaw, pitch: controls.pitch, heading: p.moving && me.speed > 0.35 ? yawOf(p.steering.dx, p.steering.dy) : null, pace: me.speed / SIM.WALK_SPEED,
       seated: me.rest === 'seat' && this.rest ? yawFrom(this.rest.facing) : null, item, armed, aiming: this.aimFrom !== null, reloading: Math.max(0, (this.gun?.reloadUntil ?? 0) - now),
-      busy: a === 'interact' || a === 'open_door' || a === 'inspect' || this.busyUntil > now, acting: a === 'celebrate' || a === 'hit' || a === 'death', gesture: a === 'vote' ? 'point' : a === 'talk' ? 'talk' : null, kick: this.kick, calm: this.options.reducedMotion,
+      busy: !p.moving && (a === 'interact' || a === 'open_door' || a === 'inspect' || this.busyUntil > now || this.self?.task != null), acting: a === 'celebrate' || a === 'hit' || a === 'death', gesture: a === 'vote' ? 'point' : a === 'talk' ? 'talk' : null, kick: this.kick, calm: this.options.reducedMotion,
     });
     if (item && !armed) this.town.item(item, this.hands.load.x, this.hands.load.y, this.hands.load.z, controls.yaw, LOAD_SCALE);
   }
