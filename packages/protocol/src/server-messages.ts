@@ -1,6 +1,6 @@
 import type {
   AnimId, Appearance, CrisisKind, EvidenceView, FactionId, Facing, Interactable, Level, MatchSettings, Msg, Phase, PlaceKind, PlayerId, RoleId,
-  SabotageId, ShootoutMode, TaskKind, TownEventId, Weather, WorldPos,
+  SabotageId, ShootoutMode, TaskKind, TownEventId, Weather, Vault, WorldPos,
 } from '@deadwood/shared';
 import type { ChatChannel } from './client-messages.js';
 import type { RoomState } from './rooms.js';
@@ -146,6 +146,8 @@ export interface ActorView {
   aim?: number;
   /** Shootout: just came back and cannot be hit. */
   shield?: true;
+  /** On the way through a window. */
+  vault?: Vault;
 }
 export interface BodyView {
   id: string;
@@ -190,6 +192,8 @@ export interface Snapshot {
     rest?: { kind: 'seat' | 'hide'; x: number; y: number; facing: Facing };
     /** What is in your hands, as in `ActorView`. */
     carrying?: string;
+    /** On the way through a window. */
+    vault?: Vault;
   };
   actors: ActorView[];
   bodies: BodyView[];

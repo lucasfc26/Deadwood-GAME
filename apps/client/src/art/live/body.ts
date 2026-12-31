@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import type { AnimId, Appearance } from '@deadwood/shared';
+import { PERSON, type AnimId, type Appearance } from '@deadwood/shared';
 import type { LiveBody, OwnBody, Reach } from '../../contracts';
 import { CLIPS } from '../anims/anims';
 import { boneTexture } from '../rig/bake';
+import { Ragdoll } from './ragdoll';
 import { B, Skeleton, type ArmPose, type Pose } from '../rig/skeleton';
 import { buildCharacter } from '../wardrobe/character';
 import { simplify, triangles } from './simplify';
@@ -15,7 +16,7 @@ function blend(a: Tree, b: Tree, k: number): void {
     else if (typeof x === 'object' && typeof y === 'object') blend(x, y, k);
   }
 }
-const CHEST = new THREE.Matrix4(), WRIST = new THREE.Vector3();
+const CHEST = new THREE.Matrix4(), SIZE = new THREE.Matrix4(), WRIST = new THREE.Vector3(), V = new THREE.Vector3();
 const FADE_S = 0.16;
 /** Beyond this the coarse mesh serves, and beyond the next the pose is only worked out every third frame. */
 const COARSE = 11, LAZY = 18;
@@ -30,6 +31,12 @@ export class Body implements LiveBody {
   x = 0; y = 0; z = 0; yaw = 0; alpha = 1; indoors = false; hidden = false;
   look: LiveBody['look'] = 'clear';
   own: OwnBody | null = null;
+  arms: LiveBody['arms'] = null;
+  legs = 0;
+  push: LiveBody['push'] = null;
+  private fall: Ragdoll | null = null;
+  /** The skeleton stands somewhere already. */
+  private alive = false;
   private readonly tex = boneTexture(1);
   private readonly skel: Skeleton;
   private readonly at = new THREE.Matrix4();
@@ -52,20 +59,28 @@ export class Body implements LiveBody {
   }
   private readonly tint: THREE.Vector4;
   private readonly fadeTo: { value: number };
-  get eyes(): number { return this.outfit.rest.joint.eyeL.y; }
-  get height(): number { return this.outfit.height; }
+  get eyes(): number { return this.outfit.rest.joint.eyeL.y * PERSON; }
+  get height(): number { return this.outfit.height * PERSON; }
 
   play(anim: AnimId, rate: number, atEnd = false): void {
     this.rate = rate;
     if (anim === this.anim) return;
+    if (this.fall) { this.fall = null; this.before = null; this.anim = 'idle'; this.fade = 1; this.t = 0; if (anim === 'idle') { this.posed = false; return; } }
     const gait = (a: AnimId): boolean => a === 'walk' || a === 'carry';
     this.before = atEnd ? null : { anim: this.anim, t: this.t };
     if (!(gait(anim) && gait(this.anim))) this.t = atEnd ? 1e4 : 0;
     this.anim = anim; this.fade = 0; this.posed = false;
+    if (anim === 'death') this.drop(atEnd);
+  }
+  /** From here on it is only weight. */
+  private drop(atEnd: boolean): void {
+    if (!this.alive || atEnd) this.skel.pose(this.pose('idle', 0));
+    const to = this.push ?? { x: -Math.sin(this.yaw + 0.5) * 1.7, y: -Math.cos(this.yaw + 0.5) * 1.7 }; this.push = null; this.before = null;
+    this.fall = new Ragdoll(this.skel, this.outfit.rest, this.yaw, to); if (atEnd) this.fall.step(0, true);
   }
   private pose(anim: AnimId, t: number): Pose { const c = CLIPS[anim], k = (t * c.fps) / c.frames; return c.pose(c.loop ? k % 1 : Math.min(1, k), this.outfit.rest); }
   step(dt: number): void {
-    this.t += dt * this.rate;
+    this.t += dt * this.rate; if (this.fall && !this.fall.settled) { this.fall.step(dt); this.posed = false; }
     if (this.before) { this.fade += dt / FADE_S; if (this.fade >= 1) this.before = null; }
   }
   /** The mesh to draw, already in its pose. */
@@ -73,10 +88,12 @@ export class Body implements LiveBody {
     const coarse = lod && distance > COARSE ? 1 : 0;
     this.frame++;
     if (!this.posed || !lod || distance < LAZY || this.frame % 3 === 0) {
-      const p = this.pose(this.anim, this.t);
+      const p = this.fall ? this.fall.shape(this.at) : this.pose(this.anim, this.t);
       if (this.before) { const k = 1 - this.fade; blend(p as unknown as Tree, this.pose(this.before.anim, this.before.t) as unknown as Tree, k * k * (3 - 2 * k)); }
       const o = this.own;
-      if (o) this.asOwner(p, o); else { this.at.makeRotationY(this.yaw).setPosition(this.x, this.z, this.y); this.skel.armStretch = 1.1; this.skel.pose(p); }
+      if (this.fall) { this.at.premultiply(SIZE.makeScale(PERSON, PERSON, PERSON).setPosition(this.x, this.z, this.y)); this.skel.armStretch = 1.1; this.skel.pose(p); }
+      else if (o) this.asOwner(p, o); else this.asSeen(p);
+      this.alive = true;
       this.skel.write(this.tex.image.data as Float32Array, 0, this.at, o !== null); this.tex.needsUpdate = true; this.posed = true;
     }
     const mesh = this.meshes[coarse], i = this.indoors ? 2 : 0, g = mesh.geometry, clear = this.look === 'clear' && this.alpha > 0.99;
@@ -87,19 +104,32 @@ export class Body implements LiveBody {
     this.fadeTo.value = this.alpha * (this.look === 'ghost' ? 0.5 : 1);
     return { mesh, tris: this.outfit.tris[coarse] };
   }
+  /** As everybody else sees it. */
+  private asSeen(p: Pose): void {
+    const { arms } = this;
+    if (this.legs !== 0) { const turn = this.legs * (180 / Math.PI); p.root.ry += turn; p.hips.ry *= 0.6; p.spine.ry -= turn * 0.5; p.chest.ry = p.chest.ry * 0.3 - turn * 0.5; }
+    this.at.makeRotationY(this.yaw).scale(V.set(PERSON, PERSON, PERSON)).setPosition(this.x, this.z, this.y);
+    const most = arms ? Math.max(arms.left.weight, arms.right.weight) : 0;
+    p.chest.ry *= 1 - 0.7 * most * (this.anim === 'walk' && this.legs === 0 ? 1 : 0);
+    this.skel.armStretch = 1.1 + 0.3 * most; this.skel.pose(p);
+    if (arms && most > 0.01) this.hold(p, arms.left, arms.right);
+  }
+  private hold(p: Pose, left: Reach, right: Reach): void {
+    CHEST.multiplyMatrices(this.at, this.skel.world[B.chest]!).invert();
+    this.reach(p.armL, left, 1); this.reach(p.armR, right, -1);
+    this.skel.pose(p);
+  }
   /** Seen through its own eyes: the chest stays under the look, the legs turn below it and the hands go where they are wanted. */
   private asOwner(p: Pose, o: OwnBody): void {
     const D = 180 / Math.PI, turn = o.legs * D;
     p.root.ry += turn; p.hips.ry *= 0.6; p.spine.ry -= turn * 0.5; p.chest.ry = p.chest.ry * 0.4 - turn * 0.5; p.chest.rx = p.chest.rx * 0.5 - 12 * o.down; p.spine.rx -= 6 * o.down; p.chest.s *= 1 - 0.12 * o.down;
     // Somebody with so large a head would never see the boots: they come forward a little to meet the look.
     p.legL.z += 0.13 * o.down; p.legR.z += 0.13 * o.down;
-    this.at.makeRotationY(o.yaw).setPosition(this.x - Math.sin(o.yaw) * o.back, this.z, this.y - Math.cos(o.yaw) * o.back);
+    this.at.makeRotationY(o.yaw).scale(V.set(PERSON, PERSON, PERSON)).setPosition(this.x - Math.sin(o.yaw) * o.back * PERSON, this.z, this.y - Math.cos(o.yaw) * o.back * PERSON);
     this.skel.armStretch = 1.1 + 0.7 * Math.max(o.left.weight, o.right.weight);
     this.skel.pose(p);
     if (o.left.weight < 0.01 && o.right.weight < 0.01) return;
-    CHEST.multiplyMatrices(this.at, this.skel.world[B.chest]!).invert();
-    this.reach(p.armL, o.left, 1); this.reach(p.armR, o.right, -1);
-    this.skel.pose(p);
+    this.hold(p, o.left, o.right);
   }
   private reach(a: ArmPose, r: Reach, side: 1 | -1): void {
     const rest = this.outfit.rest, L = rest.upper + rest.fore, sh = side > 0 ? rest.joint.armL : rest.joint.armR, ch = rest.joint.chest, v = WRIST.set(r.x, r.z, r.y).applyMatrix4(CHEST), k = r.weight;

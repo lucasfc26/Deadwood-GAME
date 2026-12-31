@@ -16,3 +16,12 @@ export function bulletReach(world: World, doorOpen: DoorOpen, from: WorldPos, an
   }
   return near;
 }
+
+/** A point `aside` tiles across the line of fire (positive to the left on the map's axes), but never beyond a wall. */
+export function besideTheGun(world: World, doorOpen: DoorOpen, pos: WorldPos, angle: number, aside: number): WorldPos {
+  for (const part of [1, 0.6, 0.3]) {
+    const at: WorldPos = { x: pos.x - Math.sin(angle) * aside * part, y: pos.y + Math.cos(angle) * aside * part, level: pos.level };
+    if (world.lineOfSight(pos, at, doorOpen)) return at;
+  }
+  return pos;
+}

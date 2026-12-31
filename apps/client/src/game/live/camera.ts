@@ -29,7 +29,7 @@ export class Boom {
       eye[0] = at.x - c * Math.sin(this.bob / 2) * 0.018 * k; eye[2] = at.y + s * Math.sin(this.bob / 2) * 0.018 * k; eye[1] = at.z + at.head + Math.abs(Math.sin(this.bob / 2)) * 0.03 * k;
       return;
     }
-    const { level, x, y } = at, want = at.reach ?? (at.indoors ? 2.3 : 3.6), top = at.indoors ? level * STOREY + STOREY - 0.22 : Infinity;
+    const { level, x, y } = at, want = at.reach ?? (at.indoors ? 2.1 : 3.3), top = at.indoors ? level * STOREY + STOREY - 0.22 : Infinity;
     // Over the shoulder, unless a wall stands there.
     const side = Math.min(0.42, Math.max(0, this.field.free(level, x, y, -c, s, 0.42 + GAP) - GAP)); this.side += (side - this.side) * Math.min(1, dtMs / 90);
     const px = x - c * Math.min(this.side, side), py = y + s * Math.min(this.side, side), pz = at.z + at.head + 0.12;

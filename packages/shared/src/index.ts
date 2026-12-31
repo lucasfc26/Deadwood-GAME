@@ -6,3 +6,4 @@ export * from './rules.js';
 export * from './appearance.js';
 export * from './shootout.js';
 export * from './town-size.js';
+export * from './vault.js';

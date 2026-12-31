@@ -10,6 +10,8 @@ import { bodyVisible } from './visibility.js';
 
 export function cancelActivity(p: Player): void {
   p.casting = null;
+  if (p.vault) p.pos = { ...p.vault.to };
+  p.vault = null;
   if (p.interacting) p.selfDirty = true;
   p.interacting = null;
   p.sitting = false;

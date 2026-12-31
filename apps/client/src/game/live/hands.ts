@@ -1,3 +1,4 @@
+import { PERSON } from '@deadwood/shared';
 import type { LiveItem, OwnBody, Reach } from '../../contracts';
 import { wrap } from './controls';
 
@@ -22,6 +23,8 @@ export interface HandsInput {
   acting: boolean;
   /** Pointing at somebody, or talking with the hands: in the clip these would fill the eyes. */
   gesture: 'point' | 'talk' | null;
+  /** The window sill being climbed over. */
+  sill: readonly [number, number, number] | null;
   kick: number;
   calm: boolean;
 }
@@ -30,7 +33,7 @@ const LOADS: Partial<Record<LiveItem, { ahead: number; right: number; down: numb
   bucket: { ahead: 0.5, right: 0.17, down: 0.47, up: 0.27 }, letter: { ahead: 0.38, right: 0.1, down: 0.27, up: 0.05 }, bottle: { ahead: 0.38, right: 0.16, down: 0.32, up: 0.09 },
   flowers: { ahead: 0.38, right: 0.14, down: 0.32, up: 0.05 }, crate: { ahead: 0.52, right: 0, down: 0.44, up: 0.17, half: 0.165 }, sack: { ahead: 0.48, right: 0, down: 0.44, up: 0.17, half: 0.13 }, bundle: { ahead: 0.55, right: 0, down: 0.48, up: 0.08, half: 0.24 },
 };
-const SCALE = 0.8, GUN = 1.3, SIDEWAYS = 1.75;
+const SCALE = 0.8 * PERSON, GUN = 1.3 * PERSON, SIDEWAYS = 1.75;
 
 /** What one sees of oneself in first person: legs that step where one walks, and hands that come up to work, hold and aim. */
 export class Hands {
@@ -65,7 +68,7 @@ export class Hands {
 
     // The hands follow the look, but nobody lifts them to the hat or presses them into the belly unless aiming.
     const low = Math.max(-0.5, Math.min(0.35, i.pitch)), pitch = low + (i.pitch - low) * this.raise, s = Math.sin(i.yaw), c = Math.cos(i.yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-    const at = (ahead: number, right: number, down: number): Spot => [i.eye[0]! + s * cp * ahead - c * right + s * sp * down, i.eye[1]! + sp * ahead - cp * down, i.eye[2]! + c * cp * ahead + s * right + c * sp * down];
+    const at = (a: number, r: number, d: number): Spot => { const ahead = a * PERSON, right = r * PERSON, down = d * PERSON; return [i.eye[0]! + s * cp * ahead - c * right + s * sp * down, i.eye[1]! + sp * ahead - cp * down, i.eye[2]! + c * cp * ahead + s * right + c * sp * down]; };
     const step = i.calm ? 0 : this.move, w = Math.sin(this.swing), bob = Math.abs(Math.cos(this.swing)) * 0.012 * step;
     const load = i.item && !i.armed ? LOADS[i.item] : undefined;
     own.gun = null;
@@ -86,16 +89,17 @@ export class Hands {
       const loading = Math.min(1, i.reloading / 250), g = at(0.46 - i.kick * 0.08 - 0.05 * loading, 0.15 - 0.09 * this.raise + w * 0.008 * step, 0.21 - 0.085 * this.raise - i.kick * 0.04 + bob + 0.02 * loading);
       const tip = pitch + i.kick * 0.35 + 0.45 * loading, u = Math.cos(tip), v = Math.sin(tip);
       own.gun = { x: g[0], z: g[1], y: g[2], yaw: i.yaw, pitch: tip, scale: GUN };
-      const on = (left: number, up: number, ahead: number): Spot => [g[0] + c * left + s * (u * ahead - v * up), g[1] + v * ahead + u * up, g[2] - s * left + c * (u * ahead - v * up)];
+      const on = (l: number, a: number, f: number): Spot => { const left = l * PERSON, up = a * PERSON, ahead = f * PERSON; return [g[0] + c * left + s * (u * ahead - v * up), g[1] + v * ahead + u * up, g[2] - s * left + c * (u * ahead - v * up)]; };
       set(own.right, on(-0.05, -0.05, -0.125), 1, 1);
       const join = Math.max(this.raise, loading), k = Math.sin(this.t * 13) * 0.02 * loading, hold = on(0.055, -0.085 + 0.03 * loading + k, -0.13 + 0.14 * loading), l = own.left;
       l.x += (hold[0] - l.x) * join; l.z += (hold[1] - l.z) * join; l.y += (hold[2] - l.y) * join; l.weight = Math.max(l.weight, join); l.fist += (0.75 - l.fist) * join;
     } else if (load) {
       const g = at(load.ahead, load.right + w * 0.01 * step, load.down + bob); this.load.x = g[0]; this.load.z = g[1]; this.load.y = g[2];
-      const grip = (right: number): Spot => [g[0] - c * right - s * 0.09, g[1] + load.up, g[2] + s * right - c * 0.09];
+      const grip = (right: number): Spot => [g[0] - (c * right + s * 0.09) * PERSON, g[1] + load.up * PERSON, g[2] + (s * right - c * 0.09) * PERSON];
       set(own.right, grip(load.half ?? 0), 1, load.half ? 0.3 : 0.85);
       if (load.half) set(own.left, grip(-load.half), 1, 0.3);
     }
+    if (i.sill) { set(own.right, [i.sill[0], i.sill[1], i.sill[2]], 1, 0.2); own.gun = null; }
     return own;
   }
 }

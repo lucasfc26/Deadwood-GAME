@@ -138,6 +138,12 @@ export interface LiveBody {
   /** Height of the eyes. */
   readonly eyes: number;
   own: OwnBody | null;
+  /** Hands that hold something out there instead of following the clip. */
+  arms: { left: Reach; right: Reach } | null;
+  /** Turn of the legs against the chest, radians: walking one way while aiming another. */
+  legs: number;
+  /** Which way the next fall goes, in tiles per second. */
+  push: { x: number; y: number } | null;
   /** `rate`: speed of the clip. `atEnd` skips to its last frame. */
   play(anim: AnimId, rate: number, atEnd?: boolean): void;
 }
@@ -219,7 +225,7 @@ export type MusicMood = 'menu' | 'lobby' | 'day' | 'night' | 'dawn' | 'trial' | 
 export type SfxId =
   | WorldCue['kind']
   | 'step_sand' | 'step_wood' | 'step_stone' | 'step_grass' | 'ui_hover' | 'ui_click' | 'ui_open' | 'ui_close' | 'ui_error'
-  | 'evidence' | 'paper' | 'notify' | 'private_info' | 'vote' | 'gavel' | 'heartbeat' | 'death' | 'phase_day' | 'phase_night' | 'role_reveal' | 'window' | 'alarm' | 'task_done';
+  | 'evidence' | 'paper' | 'notify' | 'private_info' | 'vote' | 'gavel' | 'heartbeat' | 'death' | 'phase_day' | 'phase_night' | 'role_reveal' | 'window' | 'alarm' | 'task_done' | 'hit_marker';
 export interface AudioDirector {
   /** Must be called from a user gesture. Idempotent. */
   unlock(): void;

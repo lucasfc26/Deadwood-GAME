@@ -11,6 +11,8 @@ export const PX_PER_UNIT = TILE_W / Math.SQRT2;
 export const PX_PER_Z = PX_PER_UNIT * Math.cos(Math.PI / 6);
 /** Height of one building storey, in world units. */
 export const STOREY = 2.6;
+/** How large people are drawn, compared with their models. */
+export const PERSON = 0.8;
 
 export interface ScreenPoint {
   sx: number;

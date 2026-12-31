@@ -1,5 +1,5 @@
 import { defaultSettings, randomAppearance } from '@deadwood/game-data';
-import { GUN, Rng, SHERIFFS, SIM, type Interactable, type InteractKind, type ShootoutMode } from '@deadwood/shared';
+import { GUN, Rng, SHERIFFS, SIM, VAULT, type Interactable, type InteractKind, type ShootoutMode } from '@deadwood/shared';
 import { describe, expect, it } from 'vitest';
 import { createMatch } from '../index.js';
 import { standingSpot } from '../match/interact.js';
@@ -36,6 +36,7 @@ describe('antics in a shootout', () => {
       g.go(0, w);
       const before = g.s.world.buildingAt(g.p(0).pos);
       if (!g.use(0, w).ok) continue;
+      g.run(VAULT.MS + 50);
       expect(g.s.world.buildingAt(g.p(0).pos), w.id).not.toBe(before);
       expect(g.s.world.isFree(g.p(0).pos, g.s.doorOpen)).toBe(true);
       jumped++;
@@ -44,12 +45,36 @@ describe('antics in a shootout', () => {
     expect(jumped).toBeGreaterThan(g.things('window').length * 0.8);
   });
 
+  it('climbs over the sill instead of jumping from one side to the other', () => {
+    const g = setup();
+    alone(g);
+    const w = g.things('window').find((x) => { g.go(0, x); return g.use(0, x).ok; })!;
+    const { from, to, sill } = g.p(0).vault!;
+    let last = { ...from }, close = Infinity;
+    while (g.p(0).vault) {
+      g.run(SIM.TICK_MS);
+      const { pos } = g.p(0);
+      // Everybody who can see it sees every part of the way.
+      expect(Math.hypot(pos.x - last.x, pos.y - last.y), w.id).toBeLessThan(0.45);
+      close = Math.min(close, Math.hypot(pos.x - sill.x, pos.y - sill.y));
+      last = { ...pos };
+      if (g.p(0).vault) {
+        expect(g.m.snapshot('p0').you).toMatchObject({ anim: 'vault', frozen: true });
+        expect(g.use(0, w).ok).toBe(false);
+      }
+    }
+    expect(close).toBeLessThan(0.15);
+    expect(last).toEqual(to);
+    expect(g.m.snapshot('p0').you.frozen).toBe(false);
+  });
+
   it('lands on the street when jumping from upstairs', () => {
     const g = setup();
     let jumped = 0;
     for (const w of g.things('window', 1)) {
       g.go(0, w);
       if (!g.use(0, w).ok) continue;
+      g.run(VAULT.MS + 50);
       expect(g.p(0).pos.level).toBe(0);
       expect(g.s.world.isIndoors(g.p(0).pos)).toBe(false);
       jumped++;

@@ -245,6 +245,18 @@ const clips: Record<AnimId, Clip> = {
       return p;
     },
   },
+  vault: {
+    frames: 6, fps: 7, loop: false,
+    pose(t) { // a hand on the sill, the legs swing over it together, down on both feet
+      const p = restPose(), up = K(t, [0.12, 0], [0.4, 1], [0.66, 1], [0.92, 0]), land = K(t, [0.8, 0], [0.92, 1], [1, 0.2]), dip = K(t, [0, 0], [0.12, 1], [0.26, 0]);
+      p.hips.y = -0.05 * dip - 0.09 * land; p.hips.rz = -13 * up; p.spine.rx = 9 * dip + 7 * land; p.chest.rx = 12 * dip + 13 * up + 9 * land; p.chest.rz = 9 * up; p.head.rx = -9 * up; p.head.rz = 6 * up;
+      arm(p.armR, { x: 0.3, y: -0.9 + 0.5 * dip - 0.02 * up, z: 0.1 + 0.6 * dip + 0.3 * up, ex: 0.8, ez: -0.7, fist: 0.2 });
+      arm(p.armL, { x: 0.3 + 0.55 * up, y: -0.86 + 0.75 * up, z: 0.1 + 0.25 * up, ex: 0.7, ey: -0.3, fist: 0.35 });
+      leg(p.legL, { y: 0.2 * up, z: 0.17 * up, x: 0.02 + 0.09 * up, pitch: -12 * up, kx: 0.35 }); leg(p.legR, { y: 0.17 * up, z: 0.09 * up, x: -0.05 * up, pitch: 14 * up, kx: 0.2 });
+      p.face.brow = 0.4 * up; p.hat.y = 0.03 * K(t, [0.5, 0], [0.75, 1], [0.95, 0]); p.drag.rx = -14 * up + 9 * land;
+      return p;
+    },
+  },
 };
 
 export const CLIPS: Readonly<Record<AnimId, Clip>> = clips;

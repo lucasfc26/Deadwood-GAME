@@ -2,9 +2,10 @@ import type { AbilityCmd, Ack, ChatMessage, GameResult, ReplayTrack, TimelineEnt
 import type { ContentKey, ErrandDef, EvidenceTemplateId, RewardId, TownEventDef } from '@deadwood/game-data';
 import type {
   AbilityDef, AnimId, Appearance, CrisisKind, EffectSpec, Facing, FactionId, Interactable, Level, Door, MatchSettings, Msg, Phase,
-  PlayerId, RoleDef, Rng, TaskKind, TownMap, Vec2, Weather, WorldPos,
+  PlayerId, RoleDef, Rng, TaskKind, TownMap, Vec2, Weather, WorldPos, Vault,
 } from '@deadwood/shared';
 import type { AuditEntry, MatchOptions, Outbound, World } from '../contracts.js';
+import type { Glances } from '../world/glances.js';
 
 /** Msg whose key is guaranteed (at compile time) to exist in the content dictionary. */
 export interface GameMsg extends Msg {
@@ -115,6 +116,8 @@ export interface Player {
   hidden: boolean;
   /** Read it through `isResting`. */
   rest: Rest | null;
+  /** On the way through a window. */
+  vault: Vault | null;
   casting: Casting | null;
   interacting: Interacting | null;
   carrying: { item: string; until: number } | null;
@@ -393,6 +396,8 @@ export interface Match {
   /** Opaque silhouette ids of the current phase: `viewer|target` -> id. */
   shapeIds: Map<string, string>;
   losCache: Map<number, boolean>;
+  /** Null when the town is seen from above. */
+  glances: Glances | null;
 
   chatLog: { msg: ChatMessage; to: Set<PlayerId> }[];
   out: Outbound[];

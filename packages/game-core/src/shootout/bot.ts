@@ -1,5 +1,5 @@
 import type { ActorView, GameStart, ShootoutState, Snapshot } from '@deadwood/protocol';
-import { GUN, SHERIFFS, type PlayerId, type Rng, type WorldPos } from '@deadwood/shared';
+import { GUN, SHERIFFS, SIM, type PlayerId, type Rng, type WorldPos } from '@deadwood/shared';
 import type { BotMind, MatchEngine, Outbound } from '../contracts.js';
 
 /**
@@ -68,7 +68,9 @@ export class ShootoutBot implements BotMind {
     return true;
   }
 
-  think(s: Snapshot): void {
+  think(all: Snapshot): void {
+    // However far a screen shows people, a bot only minds those close enough to matter.
+    const s: Snapshot = { ...all, actors: all.actors.filter((a) => a.level === all.you.level && Math.hypot(a.x - all.you.x, a.y - all.you.y) <= SIM.DAY_SIGHT) };
     if (!this.alive || s.you.frozen || !s.gun) {
       this.target = null;
       this.path = [];
@@ -102,7 +104,8 @@ export class ShootoutBot implements BotMind {
       const d = Math.hypot(a.x - s.you.x, a.y - s.you.y) - (a.id === this.target?.id ? 2 : 0)
         // Whoever leads a hostage matters more than whoever is closest.
         - (this.rescue && this.state.hostages.some((h) => h.by === a.id) ? 8 : 0);
-      if (d >= min) continue;
+      // From the street one sees over barrels and carts, but a bullet does not get past them.
+      if (d >= min || !this.engine.world.lineOfSight(s.you, a, (id) => s.openDoors.includes(id))) continue;
       min = d;
       best = a;
     }
@@ -117,7 +120,7 @@ export class ShootoutBot implements BotMind {
     this.lead = { x: foe.x, y: foe.y, level: foe.level };
     if (this.target?.id !== foe.id) this.target = { id: foe.id, since: s.t + this.rng.range(250, 700), hold: this.rng.range(500, 1300) + d * 25, aiming: false };
     const t = this.target;
-    const angle = Math.atan2(dy, dx) + this.rng.range(-1, 1) * 0.13;
+    const angle = Math.atan2(dy, dx) + this.rng.range(-1, 1) * 0.06;
     if (gun.reloadUntil === 0 && s.t >= t.since) {
       if (!t.aiming) {
         t.aiming = true;

@@ -1,6 +1,7 @@
 import { ABILITIES_BY_ID } from '@deadwood/game-data';
 import { standingSpot } from './interact.js';
 import type { CrisisSite, GameStart, NewsReport, PhaseInfo, PublicPlayer, SelfState, Snapshot, TrialState } from '@deadwood/protocol';
+import { SIM } from '@deadwood/shared';
 import type { EvidenceView, Interactable, Phase, PlayerId, Rng, SabotageId, TownMap, WorldPos } from '@deadwood/shared';
 import type { MatchEngine, Outbound, World } from '../contracts.js';
 
@@ -133,7 +134,9 @@ export class Agent {
   }
 
   /** Called four times a second with a fresh snapshot. */
-  think(snap: Snapshot): void {
+  think(all: Snapshot): void {
+    // However far a screen shows people, a bot only knows those it could make out from there.
+    const snap: Snapshot = { ...all, actors: all.actors.filter((a) => a.seen === 'ghost' || (a.level === all.you.level && Math.hypot(a.x - all.you.x, a.y - all.you.y) <= SIM.DAY_SIGHT)) };
     this.snap = snap;
     const roaming = this.phase === 'DAY' || this.phase === 'NIGHT';
     if (!this.self.alive) {

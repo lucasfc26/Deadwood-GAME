@@ -47,6 +47,10 @@ ou libera a escolha. Verificado por testes e no navegador, incluindo uma partida
 Falta: jogar uma partida completa em 3D com pessoas, medir em placas de vídeo fracas e testar a captura do mouse nos navegadores comuns
 (o painel de testes não permite capturá-lo). Os 7 testes de banco não rodaram depois desta mudança.
 
+Depois: visão sem limite de distância em primeira e terceira pessoa, filtro dos saltos do mouse, personagens 20% menores, arma nas duas mãos ao
+mirar e andar, queda e renascimento vistos de fora, pulo de janela com apoio, aviso de acerto e funil mais estreito. Verificado por testes, no
+navegador e em 580 partidas de Rescue entre bots (xerifes vencem 55%). Falta: sentir o mouse capturado e a mira com pessoas; testes de banco.
+
 ## Diferença em relação ao roadmap original
 
 Salas de 6 jogadores usam 4/1/1 (cidade/gangue/neutros) em vez de 3/2/1, que favorecia demais o Bando. Salas de 7 voltaram ao 4/2/1 do roadmap. O anfitrião pode ajustar a composição.

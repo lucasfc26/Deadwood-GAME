@@ -1,5 +1,5 @@
 import { defaultSettings, randomAppearance } from '@deadwood/game-data';
-import { BANDITS, GUN, Rng, SHERIFFS, SIM, spreadAt, type MatchSettings, type ShootoutMode, type WorldPos } from '@deadwood/shared';
+import { BANDITS, GUN, Rng, SHERIFFS, SIM, funnelAt, spreadAt, type MatchSettings, type ShootoutMode, type WorldPos } from '@deadwood/shared';
 import { describe, expect, it } from 'vitest';
 import { createBot, createMatch, createWorld, generateTown, validateSettings } from '../index.js';
 import { ShootoutMatch } from './engine.js';
@@ -54,11 +54,14 @@ const shots = (g: Game): number => g.m.drainAudit().filter((a) => a.type === 'sh
 
 describe('the gun', () => {
   it('narrows while held, never to a certainty, and starts wide', () => {
-    expect(spreadAt(0)).toBe(GUN.SPREAD_MAX);
-    expect(spreadAt(GUN.AIM_MS / 2)).toBeLessThan(GUN.SPREAD_MAX);
-    expect(spreadAt(GUN.AIM_MS)).toBeCloseTo(GUN.SPREAD_MIN);
-    expect(spreadAt(60_000)).toBeCloseTo(GUN.SPREAD_MIN);
-    expect(GUN.SPREAD_MIN).toBeGreaterThan(0);
+    expect(funnelAt(0)).toBeCloseTo(GUN.WIDE);
+    expect(funnelAt(GUN.AIM_MS / 2)).toBeLessThan(GUN.WIDE);
+    expect(funnelAt(GUN.AIM_MS)).toBeCloseTo(GUN.NARROW);
+    expect(funnelAt(60_000)).toBeCloseTo(GUN.NARROW);
+    expect(GUN.NARROW).toBeGreaterThan(0);
+    // The same funnel looks narrower on somebody far away, and never closes.
+    expect(spreadAt(0, 12)).toBeLessThan(spreadAt(0, 4));
+    expect(spreadAt(60_000, 1000)).toBeGreaterThanOrEqual(Math.atan(GUN.DRIFT));
   });
 
   it('needs one second between shots', () => {

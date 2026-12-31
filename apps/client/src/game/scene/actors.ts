@@ -1,5 +1,5 @@
 import type { ActorView, BodyView, FootprintView, PublicPlayer, Snapshot } from '@deadwood/protocol';
-import { PX_PER_Z, SIM, STOREY, facingFromVector, vectorFromFacing, worldToScreen, type AnimId, type Facing, type Level } from '@deadwood/shared';
+import { PERSON, PX_PER_Z, SIM, STOREY, VAULT, facingFromVector, vaultAt, vectorFromFacing, worldToScreen, type AnimId, type Facing, type Level, type Vault } from '@deadwood/shared';
 import { Sprite } from '../gfx/sprite';
 import { Effect } from '../gfx/world-pipeline';
 import { ActorTrack, newPose, type ActorPose, type ServerClock } from '../sim/interpolation';
@@ -55,6 +55,12 @@ export class Actor {
   paint: number | null = null;
   aim: number | undefined;
   shield = false;
+  /** On the way through a window, on the clock of whoever draws it. */
+  vault: Vault | null = null;
+  /** The last jump taken over from the server. */
+  leapt = -1;
+  /** 0..1 since coming back to life. */
+  born = 1;
   readonly gun: Sprite;
 
   constructor(readonly id: string, fx: Particles) {
@@ -67,12 +73,33 @@ export class Actor {
     this.contact.tint = 0x1c1018;
     this.cast.effect = Effect.fill;
     this.cast.tint = SUN_SHADE;
-    this.contact.scaleX = 0.86;
-    this.contact.scaleY = 0.78;
+    this.contact.scaleX = 0.86 * PERSON;
+    this.contact.scaleY = 0.78 * PERSON;
+    this.body.scaleX = this.body.scaleY = this.cast.scaleX = PERSON;
   }
 
   get heightPx(): number {
-    return this.skin?.heightPx ?? 96;
+    return (this.skin?.heightPx ?? 96) * PERSON;
+  }
+
+  /** Follows the jump through the window while it lasts. True while in it. */
+  leap(now: number, dtMs: number): boolean {
+    const v = this.vault;
+    if (!v || now < v.startedAt) return false;
+    if (now >= v.startedAt + VAULT.MS) {
+      this.vault = null;
+      return false;
+    }
+    const p = vaultAt(v, now);
+    this.x = p.x;
+    this.y = p.y;
+    this.level = p.level;
+    this.rise = p.z - p.level * STOREY;
+    this.facing = facingFromVector(v.way.x, v.way.y);
+    this.rest = undefined;
+    this.speed = 0;
+    this.play('vault', dtMs);
+    return true;
   }
 
   /** Restarts the clip only when the animation really changes. */
@@ -113,7 +140,7 @@ export class Actor {
     b.effect = dark ? Effect.fill : Effect.normal;
     b.tint = dark ? SHADE : ghost ? 0xa9d4ff : 0xffffff;
     const shown = 1 - this.tuck;
-    b.alpha = this.alpha * (ghost ? 0.5 : dark ? 0.94 : this.veiled ? 0.5 : 1) * shown;
+    b.alpha = this.alpha * this.born * (ghost ? 0.5 : dark ? 0.94 : this.veiled ? 0.5 : 1) * shown;
 
     const c = this.contact;
     c.x = p.sx;
@@ -125,8 +152,8 @@ export class Actor {
     s.flip = b.flip;
     s.x = p.sx;
     s.y = p.sy;
-    const h = b.region.ay;
-    s.scaleY = grade.sunLength;
+    const h = b.region.ay * PERSON;
+    s.scaleY = grade.sunLength * PERSON;
     s.skew = h * grade.sunSlant;
     s.alpha = shadows && !this.rest && !ghost && !dark && !this.veiled ? this.alpha * grade.sunAlpha : 0;
 
@@ -135,7 +162,7 @@ export class Actor {
     r.y = p.sy;
     const pulse = 1 + Math.sin(time * 4) * 0.04;
     const mark = this.targetable || this.hovered;
-    r.scaleX = r.scaleY = (mark ? 0.62 : 0.5) * pulse;
+    r.scaleX = r.scaleY = (mark ? 0.62 : 0.5) * PERSON * pulse;
     r.tint = this.targetable ? 0xff6a4a : this.hovered ? 0xffe9b0 : this.paint !== null ? this.paint : this.ally ? 0xd8483c : 0xffd98a;
     r.alpha = this.alpha * (mark ? 0.95 : this.rest ? 0 : this.paint !== null && !ghost ? 0.85 : this.ally ? 0.62 : this.local ? 0.34 : 0);
 
@@ -146,12 +173,12 @@ export class Actor {
       const dx = Math.cos(this.aim);
       const dy = Math.sin(this.aim);
       const turn = Math.atan2((dx + dy) / 2, dx - dy);
-      w.x = p.sx + Math.cos(turn) * 27;
-      w.y = p.sy - GUN_Z * PX_PER_Z + Math.sin(turn) * 17;
+      w.x = p.sx + Math.cos(turn) * 27 * PERSON;
+      w.y = p.sy - GUN_Z * PX_PER_Z + Math.sin(turn) * 17 * PERSON;
       w.rotation = turn;
-      w.scaleX = 0.85;
+      w.scaleX = 0.85 * PERSON;
       // Never upside down.
-      w.scaleY = Math.cos(turn) < 0 ? -0.85 : 0.85;
+      w.scaleY = Math.cos(turn) < 0 ? -0.85 * PERSON : 0.85 * PERSON;
       w.depth = depth + (dx + dy > 0 ? 0.03 : -0.03);
     }
 
@@ -163,10 +190,10 @@ export class Actor {
       const side = this.facing === 6 || this.facing === 7 || this.facing === 5 ? 1 : this.facing === 2 || this.facing === 1 || this.facing === 3 ? -1 : 0;
       const bob = Math.abs(Math.sin(this.animTime * 7)) * (this.speed > 0.4 ? 2.5 : 0);
       const big = this.carrying === 'body';
-      o.x = p.sx + side * 13;
-      o.y = p.sy - lift - (big ? 62 : 40) - bob;
+      o.x = p.sx + side * 13 * PERSON;
+      o.y = p.sy - lift - (big ? 62 : 40) * PERSON - bob;
       o.depth = depth + (away && !big ? -0.02 : 0.02);
-      o.scaleX = o.scaleY = big ? 1.05 : 0.8;
+      o.scaleX = o.scaleY = (big ? 1.05 : 0.8) * PERSON;
     }
   }
 }
@@ -269,6 +296,10 @@ export class Actors {
       a.track.push(s.t, view);
       a.aim = view.aim;
       a.shield = view.shield === true;
+      if (view.vault && view.vault.startedAt !== a.leapt) {
+        a.vault = view.vault;
+        a.leapt = view.vault.startedAt;
+      } else if (view.anim === 'death') a.vault = null;
     }
     for (const a of this.remote.values()) if (a.track.lastT < s.t) a.track.absent(s.t);
 
@@ -286,6 +317,7 @@ export class Actors {
           facing: witnessed ? fallen.facing : (Math.abs(hash) % 8) as Facing, hovered: false, targetable: false,
         };
         c.contact.tint = 0x1c1018;
+        c.sprite.scaleX = c.sprite.scaleY = PERSON;
         this.corpses.set(view.id, c);
       }
       c.view = view;
@@ -377,15 +409,18 @@ export class Actors {
       // Close enough to notice somebody in a hideout: a shape among the straw, not a person standing outside it.
       a.tuck += ((a.rest === 'hide' ? 0.6 : 0) - a.tuck) * Math.min(1, dtMs / 90);
       // The outstretched arm of a voter also points a gun.
-      a.play(a.aim !== undefined && p.anim === 'idle' ? 'vote' : p.anim, dtMs);
-      this.place(a, grade, shadows, time, veiled, onStep);
+      if (!a.leap(t, dtMs)) {
+        if (a.anim === 'death' && p.anim !== 'death' && a.seen === 'clear') a.born = 0;
+        a.play(a.aim !== undefined && p.anim === 'idle' ? 'vote' : p.anim === 'vault' ? 'idle' : p.anim, dtMs);
+      }
+      this.place(a, dtMs, grade, shadows, time, veiled, onStep);
     }
-    if (this.local.skin) this.place(this.local, grade, shadows, time, veiled, onStep);
+    if (this.local.skin) this.place(this.local, dtMs, grade, shadows, time, veiled, onStep);
     for (const a of this.prisoners.values()) {
       a.alpha = Math.max(0, Math.min(1, a.alpha + (sees(a) ? fade : -fade)));
       if (a.alpha === 0) continue;
       a.play('idle', dtMs);
-      this.place(a, grade, shadows, time, veiled, onStep);
+      this.place(a, dtMs, grade, shadows, time, veiled, onStep);
     }
 
     for (const [id, c] of this.corpses) {
@@ -404,8 +439,8 @@ export class Actors {
       c.sy = c.sprite.y = c.contact.y = p.sy;
       c.sprite.depth = c.view.x + c.view.y - 0.25;
       c.sprite.alpha = c.alpha;
-      c.contact.scaleX = c.hovered || c.targetable ? 1.7 : 1.5;
-      c.contact.scaleY = 1.2;
+      c.contact.scaleX = c.hovered || c.targetable ? 1.7 * PERSON : 1.5 * PERSON;
+      c.contact.scaleY = 1.2 * PERSON;
       c.contact.tint = c.targetable ? 0xff6a4a : c.hovered ? 0xffe9b0 : 0x1c1018;
       c.contact.alpha = c.alpha * 0.5;
       this.floor.push(c.contact);
@@ -416,8 +451,9 @@ export class Actors {
     sortByDepth(this.standing);
   }
 
-  private place(a: Actor, grade: Grade, shadows: boolean, time: number, veiled: (a: Actor) => boolean, onStep: (a: Actor) => void): void {
+  private place(a: Actor, dtMs: number, grade: Grade, shadows: boolean, time: number, veiled: (a: Actor) => boolean, onStep: (a: Actor) => void): void {
     a.veiled = veiled(a);
+    a.born = Math.min(1, a.born + dtMs / 650);
     if (a.carrying) a.held.region = this.fx.region(HELD[a.carrying] ?? 'sack');
     a.layout(grade, shadows, time);
     if (a.stride > PACE) {

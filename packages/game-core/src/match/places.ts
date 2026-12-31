@@ -1,4 +1,4 @@
-import { facingFromVector, type Facing, type Interactable, type Prop, type PropKind, type TownMap, type Vec2, type WorldPos } from '@deadwood/shared';
+import { facingFromVector, type Facing, type Interactable, type Prop, type PropKind, type TownMap, type Vault, type Vec2, type WorldPos } from '@deadwood/shared';
 import type { DoorOpen, World } from '../contracts.js';
 import { dist, living } from './core.js';
 import type { Match, Player, Rest } from './state.js';
@@ -53,6 +53,15 @@ export function overTheSill(world: World, w: TownMap['windows'][number], from: V
     }
   }
   return null;
+}
+
+export function vaultOver(w: TownMap['windows'][number], from: WorldPos, to: WorldPos, now: number): Vault {
+  const n = w.side === 'N';
+  return {
+    from: { ...from }, to: { ...to }, startedAt: now,
+    sill: n ? { x: w.x + 0.5, y: w.y } : { x: w.x, y: w.y + 0.5 },
+    way: n ? { x: 0, y: to.y > w.y ? 1 : -1 } : { x: to.x > w.x ? 1 : -1, y: 0 },
+  };
 }
 
 export function hideoutAt(map: TownMap, item: Interactable, facing: Facing): Rest {

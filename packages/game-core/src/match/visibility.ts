@@ -40,12 +40,15 @@ export function sightOf(m: Match, p: Player): number {
 /** Bright enough to notice small things on the ground. */
 export const visibleSpot = (m: Match, pos: WorldPos): boolean => !isNight(m) || m.world.lightAt(pos, m.darkBuildings) > 0.25;
 
+/** Down among the houses one sees past a barrel or a cart; only from above do they cast a blind spot. */
+const overThings = (m: Match, a: WorldPos, b: WorldPos): boolean => m.glances !== null && a.level === b.level && m.world.wallsBetween(a, b, m.doorOpen) === 0;
+
 /** Line of sight between two players, memoised for the tick because it is asked in both directions. */
 function sees(m: Match, a: Player, b: Player): boolean {
   const key = a.seat < b.seat ? a.seat * 16 + b.seat : b.seat * 16 + a.seat;
   let v = m.losCache.get(key);
   if (v === undefined) {
-    v = m.world.lineOfSight(a.pos, b.pos, m.doorOpen);
+    v = m.world.lineOfSight(a.pos, b.pos, m.doorOpen) || overThings(m, a.pos, b.pos);
     m.losCache.set(key, v);
   }
   return v;
@@ -68,6 +71,18 @@ export function perceive(m: Match, viewer: Player, other: Player): Seen | null {
   return d <= sight + (shape - sight) * m.world.lightAt(other.pos, m.darkBuildings) ? 'clear' : 'silhouette';
 }
 
+/**
+ * What a screen shows. In first and third person nobody vanishes in plain view: whoever the rules above do not let one
+ * recognise, for being too far, is still there, clear in daylight and as a mere shape in the dark or in bad weather.
+ */
+export function shown(m: Match, viewer: Player, other: Player): Seen | null {
+  const near = perceive(m, viewer, other);
+  if (near || !m.glances || viewer === other || !other.alive || other.hidden) return near;
+  if (!m.glances.sees(viewer.id, other.id, viewer.pos, other.pos, m.now)) return null;
+  if (dist(viewer.pos, other.pos) <= sightOf(m, viewer)) return 'clear';
+  return darkness(m) === 0 && m.sightFactor * crisisSight(m, viewer) >= 1 ? 'clear' : 'silhouette';
+}
+
 /** Opaque id of a shape: stable for one viewer during one night, meaningless to anybody else and ever after. */
 export function shapeId(m: Match, viewer: Player, other: Player): string {
   const key = `${viewer.id}|${other.id}`;
@@ -83,7 +98,7 @@ export function shapeId(m: Match, viewer: Player, other: Player): string {
 export function resolveSeen(m: Match, viewer: Player, id: string): { player: Player; seen: Seen } | null {
   for (const p of m.players) {
     if (p === viewer || !p.alive) continue;
-    const seen = perceive(m, viewer, p);
+    const seen = shown(m, viewer, p);
     if (seen === 'clear' && p.id === id) return { player: p, seen };
     if (seen === 'silhouette' && m.shapeIds.get(`${viewer.id}|${p.id}`) === id) return { player: p, seen };
   }
@@ -96,6 +111,7 @@ const INTERACT_ANIM: Partial<Record<InteractKind, AnimId>> = {
 };
 export function animOf(m: Match, p: Player): AnimId {
   if (!p.alive) return p.interacting ? 'interact' : 'idle';
+  if (p.vault) return 'vault';
   if (p.gesture && p.gesture.until > m.now) return p.gesture.anim;
   if (p.casting) return p.casting.ability.def.anim;
   if (p.interacting?.item.kind === 'pray') return isResting(p) ? 'sit' : 'inspect';
@@ -108,10 +124,11 @@ export function animOf(m: Match, p: Player): AnimId {
 export function bodyVisible(m: Match, viewer: Player, body: Body): 'known' | 'unknown' | null {
   if (body.stage === 'gone' || body.stashedIn || body.carriedBy || body.pos.level !== viewer.pos.level) return null;
   const d = dist(viewer.pos, body.pos);
+  const far = m.glances !== null && darkness(m) === 0 && m.sightFactor * crisisSight(m, viewer) >= 1;
   const sight = sightOf(m, viewer);
   const lit = !isNight(m) || m.world.lightAt(body.pos, m.darkBuildings) > 0.3;
-  if (d > (lit && isNight(m) ? Math.max(sight, SIM.NIGHT_SILHOUETTE * m.sightFactor) : sight)) return null;
-  if (!m.world.lineOfSight(viewer.pos, body.pos, m.doorOpen)) return null;
+  if (!far && d > (lit && isNight(m) ? Math.max(sight, SIM.NIGHT_SILHOUETTE * m.sightFactor) : sight)) return null;
+  if (!m.world.lineOfSight(viewer.pos, body.pos, m.doorOpen) && !overThings(m, viewer.pos, body.pos)) return null;
   return d <= 3.2 || (lit && d <= sight * 0.6) || body.finders.has(viewer.id) ? 'known' : 'unknown';
 }
 
@@ -123,7 +140,7 @@ function actorView(m: Match, p: Player, id: string, seen: ActorView['seen']): Ac
   const at = rest ?? { x: p.pos.x, y: p.pos.y, facing: p.facing };
   return {
     id, x: round2(at.x), y: round2(at.y), level: p.pos.level, facing: at.facing, anim: animOf(m, p), seen,
-    ...(carrying ? { carrying } : {}), ...(rest ? { rest: rest.kind } : {}),
+    ...(carrying ? { carrying } : {}), ...(rest ? { rest: rest.kind } : {}), ...(p.vault ? { vault: p.vault } : {}),
   };
 }
 
@@ -134,7 +151,7 @@ export function buildSnapshot(m: Match, v: Player): Snapshot {
     if (p === v || p.left) continue;
     if (ghost) actors.push(actorView(m, p, p.id, p.alive ? 'clear' : 'ghost'));
     else if (p.alive) {
-      const seen = perceive(m, v, p);
+      const seen = shown(m, v, p);
       if (seen === 'clear') actors.push(actorView(m, p, p.id, 'clear'));
       else if (seen === 'silhouette') actors.push(actorView(m, p, shapeId(m, v, p), 'silhouette'));
     }
@@ -154,14 +171,14 @@ export function buildSnapshot(m: Match, v: Player): Snapshot {
   // Doors and tracks change slowly; spreading the work over ticks keeps twelve viewers cheap.
   if ((m.tickNo + v.seat) % 4 === 0 || v.losAt === 0) {
     v.losAt = m.tickNo + 1;
-    v.doorsSeen = ghost ? [...m.openDoors] : visibleDoors(m, v, sight);
+    v.doorsSeen = ghost ? [...m.openDoors] : visibleDoors(m, v, m.glances ? Infinity : sight);
   }
   // What has no end of its own (a job, a valve) shows elsewhere; Infinity would not survive the trip either.
   const busyUntil = Math.max(v.casting?.endsAt ?? 0, v.interacting && Number.isFinite(v.interacting.endsAt) ? v.interacting.endsAt : 0);
   const holding = inHand(m, v);
   const snap: Snapshot = {
     tick: m.tickNo, t: m.now, ack: v.input.seq,
-    you: { x: round2(v.pos.x), y: round2(v.pos.y), level: v.pos.level, facing: v.facing, anim: animOf(m, v), frozen: v.frozen || v.trappedUntil > m.now || (!v.alive && !ghost), busyUntil, ...(v.rest && isResting(v) ? { rest: { ...v.rest, x: round2(v.rest.x), y: round2(v.rest.y) } } : {}), ...(holding ? { carrying: holding } : {}) },
+    you: { x: round2(v.pos.x), y: round2(v.pos.y), level: v.pos.level, facing: v.facing, anim: animOf(m, v), frozen: v.frozen || v.vault !== null || v.trappedUntil > m.now || (!v.alive && !ghost), busyUntil, ...(v.rest && isResting(v) ? { rest: { ...v.rest, x: round2(v.rest.x), y: round2(v.rest.y) } } : {}), ...(holding ? { carrying: holding } : {}), ...(v.vault ? { vault: v.vault } : {}) },
     actors, bodies, openDoors: v.doorsSeen, sight: round2(sight),
   };
   const traps = visibleTraps(m, v, ghost, sight);

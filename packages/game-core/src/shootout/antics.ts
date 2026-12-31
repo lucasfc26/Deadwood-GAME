@@ -1,6 +1,6 @@
 import { GUN, type Interactable, type InteractKind } from '@deadwood/shared';
 import { fail } from '../match/errors.js';
-import { freeSeat, hideoutAt, overTheSill } from '../match/places.js';
+import { freeSeat, hideoutAt, overTheSill, vaultOver } from '../match/places.js';
 import { dist, fit, msg, note, notify, send, type Shooter, type Shootout } from './state.js';
 
 /** What there is to do in a shootout besides shooting: jump windows, hide, sit, drink and ring the bell. */
@@ -16,8 +16,8 @@ export const ANTICS: Partial<Record<InteractKind, (m: Shootout, p: Shooter, i: I
     if (!w) return fail('error.no_such_thing');
     const landing = overTheSill(m.world, w, p.pos, m.doorOpen);
     if (!landing) return fail('error.window_blocked');
-    p.pos = landing;
-    p.past = [];
+    p.vault = vaultOver(w, p.pos, landing, m.now);
+    p.moving = false;
     p.rest = null;
     p.aimingSince = null;
     for (const q of m.players) {

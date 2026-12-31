@@ -1,6 +1,6 @@
-import { GUN, SHERIFFS, facingFromVector, spreadAt } from '@deadwood/shared';
+import { GUN, SHERIFFS, facingFromVector, funnelAt } from '@deadwood/shared';
 import type { AimInput } from '@deadwood/protocol';
-import { bulletReach } from './ballistics.js';
+import { besideTheGun, bulletReach } from './ballistics.js';
 import { dist, fit, friends, msg, note, record, round2, send, type Shooter, type Shootout } from './state.js';
 
 /** What a player may claim to have been looking at: interpolation plus a poor connection. */
@@ -8,7 +8,7 @@ const REWIND_MS = 350;
 /** Beyond this a shot is only a line in the audit trail. */
 const HEARING = 34;
 
-const canHold = (m: Shootout, p: Shooter): boolean => m.phase === 'DAY' && fit(p) && !p.untying;
+const canHold = (m: Shootout, p: Shooter): boolean => m.phase === 'DAY' && fit(p) && !p.untying && !p.vault;
 
 export function aimGun(m: Shootout, p: Shooter, input: AimInput): void {
   if (!Number.isFinite(input.angle) || !canHold(m, p)) {
@@ -70,8 +70,11 @@ function shoot(m: Shootout, p: Shooter, heldMs: number, at: number): void {
   p.ammo--;
   p.nextShotAt = m.now + GUN.COOLDOWN_MS;
   p.shieldUntil = 0;
-  const angle = p.angle + m.rng.shots.range(-1, 1) * spreadAt(heldMs);
-  const reach = bulletReach(m.world, m.doorOpen, p.pos, angle);
+  // Anywhere across the funnel alike: beside the line of the gun, and further off it with every tile.
+  const off = m.rng.shots.range(-1, 1);
+  const angle = p.angle + off * GUN.DRIFT;
+  const from = besideTheGun(m.world, m.doorOpen, p.pos, p.angle, off * funnelAt(heldMs));
+  const reach = bulletReach(m.world, m.doorOpen, from, angle);
   const seenAt = Math.min(m.now, Math.max(m.now - REWIND_MS, at));
   const ux = Math.cos(angle);
   const uy = Math.sin(angle);
@@ -82,14 +85,14 @@ function shoot(m: Shootout, p: Shooter, heldMs: number, at: number): void {
     // A straw wall stops no bullet: whoever hides in the hay can still be hit there.
     const spot = placeThen(q, seenAt);
     if (spot.level !== p.pos.level) continue;
-    const dx = spot.x - p.pos.x;
-    const dy = spot.y - p.pos.y;
+    const dx = spot.x - from.x;
+    const dy = spot.y - from.y;
     const along = dx * ux + dy * uy;
     if (along < -0.1 || along > stop + (q.rest?.kind === 'hide' ? 0.9 : 0) || Math.abs(dx * uy - dy * ux) > GUN.HIT_RADIUS) continue;
     victim = q;
     stop = Math.max(0.1, Math.min(stop, along));
   }
-  const end = { x: round2(p.pos.x + ux * stop), y: round2(p.pos.y + uy * stop) };
+  const end = { x: round2(from.x + ux * stop), y: round2(from.y + uy * stop) };
   note(m, 'shot', p, victim, { held: Math.round(heldMs), distance: round2(stop) });
   report(m, p, end, victim !== null);
   if (victim) fell(m, victim, p);
@@ -113,6 +116,8 @@ function report(m: Shootout, p: Shooter, end: { x: number; y: number }, hit: boo
 
 /** Loses a life and drops whatever they were doing. */
 export function fell(m: Shootout, victim: Shooter, by: Shooter): void {
+  if (victim.vault) victim.pos = { ...victim.vault.to };
+  victim.vault = null;
   victim.lives = Math.max(0, victim.lives - 1);
   victim.falls++;
   by.kills++;

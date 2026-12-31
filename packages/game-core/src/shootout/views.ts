@@ -50,19 +50,21 @@ export const startPayload = (m: Shootout, p: Shooter): GameStart => ({
 function animOf(m: Shootout, p: Shooter): AnimId {
   if (p.out) return 'idle';
   if (p.downUntil > 0) return 'death';
+  if (p.vault) return 'vault';
   if (p.untying) return 'interact';
   if (p.moving) return 'walk';
   if (p.rest?.kind === 'seat') return 'sit';
   return p.gesture && p.gesture.until > m.now ? p.gesture.anim : 'idle';
 }
-function sees(m: Shootout, v: Shooter, at: { x: number; y: number; level: 0 | 1 }): boolean {
+function sees(m: Shootout, v: Shooter, id: string, at: { x: number; y: number; level: 0 | 1 }): boolean {
   if (v.out) return true;
+  if (m.glances) return m.glances.sees(v.id, id, v.pos, at, m.now);
   return v.pos.level === at.level && dist(v.pos, at) <= SIM.DAY_SIGHT && m.world.lineOfSight(v.pos, at, m.doorOpen);
 }
 const actor = (m: Shootout, p: Shooter): ActorView => ({
   id: p.id, x: round2(p.rest?.x ?? p.pos.x), y: round2(p.rest?.y ?? p.pos.y), level: p.pos.level, facing: p.rest?.facing ?? p.facing,
   ...(p.rest ? { rest: p.rest.kind } : {}), anim: animOf(m, p), seen: p.out ? 'ghost' : 'clear',
-  ...(p.aimingSince !== null ? { aim: round2(p.angle) } : {}), ...(p.shieldUntil > m.now ? { shield: true as const } : {}),
+  ...(p.aimingSince !== null ? { aim: round2(p.angle) } : {}), ...(p.shieldUntil > m.now ? { shield: true as const } : {}), ...(p.vault ? { vault: p.vault } : {}),
 });
 const hostageView = (h: Hostage): ActorView => ({
   id: h.id, x: round2(h.pos.x), y: round2(h.pos.y), level: h.pos.level, facing: h.facing,
@@ -75,24 +77,24 @@ export function snapshot(m: Shootout, v: Shooter): Snapshot {
     if (p === v || p.left) continue;
     // Out of sight inside the hay, except for friends and ghosts.
     if (p.rest?.kind === 'hide' && !v.out && !friends(v, p)) continue;
-    if (p.out ? v.out : sees(m, v, p.pos)) actors.push(actor(m, p));
+    if (p.out ? v.out : sees(m, v, p.id, p.pos)) actors.push(actor(m, p));
   }
-  for (const h of m.hostages) if (sees(m, v, h.pos)) actors.push(hostageView(h));
+  for (const h of m.hostages) if (sees(m, v, h.id, h.pos)) actors.push(hostageView(h));
   const doors: string[] = [];
   for (const d of m.map.doors) {
-    if (m.openDoors.has(d.id) && (v.out || (d.level === v.pos.level && dist(d, v.pos) <= SIM.DAY_SIGHT + 1))) doors.push(d.id);
+    if (m.openDoors.has(d.id) && (v.out || m.glances || (d.level === v.pos.level && dist(d, v.pos) <= SIM.DAY_SIGHT + 1))) doors.push(d.id);
   }
   return {
     tick: m.tickNo, t: m.now, ack: v.input.seq,
     you: {
       x: round2(v.pos.x), y: round2(v.pos.y), level: v.pos.level, facing: v.facing, anim: animOf(m, v), frozen: isFrozen(m, v),
-      busyUntil: v.untying?.endsAt ?? 0, ...(v.rest ? { rest: { ...v.rest } } : {}),
+      busyUntil: v.untying?.endsAt ?? 0, ...(v.rest ? { rest: { ...v.rest } } : {}), ...(v.vault ? { vault: v.vault } : {}),
     },
     actors,
-    bodies: m.bodies.filter((b) => sees(m, v, b.pos)).map((b) => ({ id: b.id, playerId: b.player.id, x: round2(b.pos.x), y: round2(b.pos.y), level: b.pos.level })),
+    bodies: m.bodies.filter((b) => sees(m, v, b.id, b.pos)).map((b) => ({ id: b.id, playerId: b.player.id, x: round2(b.pos.x), y: round2(b.pos.y), level: b.pos.level })),
     openDoors: doors, sight: SIM.DAY_SIGHT,
     gun: { ammo: v.ammo, nextShotAt: v.nextShotAt, reloadUntil: v.reloadUntil, shieldUntil: v.shieldUntil, downUntil: v.downUntil, pace: paceOf(m, v) },
     mates: v.out ? [] : m.players.filter((q) => q !== v && !q.out && friends(v, q)).map((q) => ({ id: q.id, x: round2(q.pos.x), y: round2(q.pos.y) })),
   };
 }
-export const isFrozen = (m: Shootout, p: Shooter): boolean => m.phase !== 'DAY' || (!p.out && !fit(p));
+export const isFrozen = (m: Shootout, p: Shooter): boolean => m.phase !== 'DAY' || p.vault !== null || (!p.out && !fit(p));

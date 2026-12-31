@@ -1,3 +1,4 @@
+import { AIM_Z } from './people';
 import type { World } from '@deadwood/game-core';
 import type { CrisisState, Snapshot, WorldCue } from '@deadwood/protocol';
 import { STOREY, type Building, type WorldPos } from '@deadwood/shared';
@@ -114,6 +115,12 @@ export class Effects {
     }
   }
 
+  /** Somebody is back on their feet: a ring on the floor, dust and a few sparks. */
+  rebirth(x: number, y: number, z: number): void {
+    this.flashes.push({ x, y, z: z + 0.8, r: 5, life: 1.4, color: 0xffe2a0 }); this.puffs(x, y, z + 0.1, 10, 0xe6c79a, 0.7, 0.9, 0.35);
+    for (let i = 0; i < 22; i++) { const a = (i / 22) * Math.PI * 2; this.spawn({ shape: 'spark', x: x + Math.cos(a) * 0.38, y: y + Math.sin(a) * 0.38, z: z + 0.05, vx: Math.cos(a) * 0.25, vy: Math.sin(a) * 0.25, vz: rand(0.7, 1.7), life: rand(0.5, 1), size: 0.035, color: 0xffdf8a, alpha: 0.95, glow: true }); }
+  }
+
   cue(c: WorldCue, viewer: WorldPos): void {
     if (c.kind === 'emote') { this.audio.play('emote', { at: c, gain: c.loudness, muffled: c.muffled }); return; }
     this.audio.play(c.kind, { at: { x: c.x, y: c.y, level: c.level }, gain: c.loudness, muffled: c.muffled });
@@ -123,10 +130,10 @@ export class Effects {
     if (!seen) return;
     switch (c.kind) {
       case 'gunshot': {
-        this.flashes.push({ x: c.x, y: c.y, z: z + 1, r: 9, life: 1, color: 0xffc070 }); this.puffs(c.x, c.y, z + 0.95, 5, 0xd8d0c8, 0.5, 0.6, 0.14);
+        this.flashes.push({ x: c.x, y: c.y, z: z + AIM_Z + 0.1, r: 9, life: 1, color: 0xffc070 }); this.puffs(c.x, c.y, z + AIM_Z, 5, 0xd8d0c8, 0.5, 0.6, 0.14);
         if (!c.to) break;
         const l = Math.max(0.1, Math.hypot(c.to.x - c.x, c.to.y - c.y)), s = Math.min(0.6, l / 2) / l;
-        this.tracers.push({ a: [c.x + (c.to.x - c.x) * s, z + 0.92, c.y + (c.to.y - c.y) * s], b: [c.to.x, z + 0.92, c.to.y], life: 1 }); this.puffs(c.to.x, c.to.y, z + 0.9, c.hit ? 7 : 4, c.hit ? 0xc05a48 : 0xd9b48a, 0.6, 0.5, 0.14); break;
+        this.tracers.push({ a: [c.x + (c.to.x - c.x) * s, z + AIM_Z, c.y + (c.to.y - c.y) * s], b: [c.to.x, z + AIM_Z, c.to.y], life: 1 }); this.puffs(c.to.x, c.to.y, z + AIM_Z, c.hit ? 7 : 4, c.hit ? 0xc05a48 : 0xd9b48a, 0.6, 0.5, 0.14); break;
       }
       case 'glass': for (let i = 0; i < 14; i++) this.spawn({ shape: 'dash', x: c.x, y: c.y, z: z + 1.3, vx: rand(-1.5, 1.5), vy: rand(-1.5, 1.5), vz: rand(0, 2), g: 8, floor: z + 0.02, life: rand(0.8, 1.6), size: 0.03, color: 0xe8f6ff, alpha: 1, spin: rand(-9, 9) }); break;
       case 'coins': for (let i = 0; i < 9; i++) this.spawn({ shape: 'spark', x: c.x, y: c.y, z: z + 0.9, vx: rand(-1, 1), vy: rand(-1, 1), vz: rand(1.4, 2.8), g: 8, floor: z + 0.03, life: rand(0.7, 1.2), size: 0.04, color: 0xffd45e, alpha: 1 }); break;

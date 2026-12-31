@@ -1,4 +1,4 @@
-import { withinReach, type World } from '@deadwood/game-core';
+import { glancesFor, withinReach, type World } from '@deadwood/game-core';
 import type { ActorView, GameStart, InteractCmd, MoveInput, PhaseInfo, PublicPlayer, SelfState, Snapshot, TrialState, WorldCue } from '@deadwood/protocol';
 import { facingFromVector, Rng, SIM, type AnimId, type CrisisKind, type InteractKind, type Facing, type Phase, type TownEventId, type Weather, type WorldPos } from '@deadwood/shared';
 import { DEFAULT_MATCH, randomLook } from './samples';
@@ -44,6 +44,8 @@ export class FakeServer {
   /** Server clock minus page clock: deliberately huge, like the real thing. */
   private readonly skew = 1_700_000_000_000;
 
+  /** Set by the views from the street. */
+  glances: ReturnType<typeof glancesFor> = null;
   constructor(private readonly world: World, conditions: LinkConditions, count: number, private readonly emit: { phase(p: PhaseInfo): void; cue(c: WorldCue): void; self(s: SelfState): void }) {
     this.up = new Link(conditions, new Rng('up'));
     this.down = new Link(conditions, new Rng('down'));
@@ -203,7 +205,7 @@ export class FakeServer {
       if (!w.alive) return;
       const d = Math.hypot(w.pos.x - this.pos.x, w.pos.y - this.pos.y);
       const reach = night ? SIM.NIGHT_SILHOUETTE : sight;
-      if (!trial && !this.ghost && (w.pos.level !== this.pos.level || d > reach || !this.world.lineOfSight(this.pos, w.pos, this.isOpen))) return;
+      if (!trial && !this.ghost && (this.glances ? !this.glances.sees('p0', w.id, this.pos, w.pos, t) : w.pos.level !== this.pos.level || d > reach || !this.world.lineOfSight(this.pos, w.pos, this.isOpen))) return;
       const dark = !trial && !this.ghost && (this.silhouettes || (night && d > sight && this.world.lightAt(w.pos, new Set(this.phase.darkBuildings)) < 0.5));
       const ghost = this.ghost && k === 3;
       actors.push({

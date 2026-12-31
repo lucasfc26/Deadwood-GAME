@@ -104,6 +104,8 @@ export function windowUnit(b: Builder, d: Decals, u: number, y: number, s: Windo
   }
   b.box(c, m, -0.045, 0.035, h, 0.035, f, { grain: 'y', bevel: 0.006 }); b.box(c, y0 + h * 0.56, -0.045, w, 0.04, 0.035, f, { bevel: 0.006 });
   for (const k of [1, -1]) b.box(c + k * (w / 2 + 0.035), m, 0.012, 0.1, h + 0.08, 0.07, f, { grain: 'y', bevel: 0.014 });
+  // Whole rows of boards and blocks are cut around the hole: these panels close what is left above and below the frame.
+  for (const yy of [y0 - 0.17, y1 + 0.15]) b.box(c, yy, -0.03, w + 0.04, 0.34, 0.05, f, { bevel: 0.006 });
   b.box(c, y0 - 0.05, 0.045, w + 0.26, 0.075, 0.16, f, { bevel: 0.016 });
   b.box(c, y1 + 0.05, 0.02, w + 0.2, 0.11, 0.085, f, { bevel: 0.014 });
   if (s.hood === 'flat' || !s.hood) b.box(c, y1 + 0.125, 0.05, w + 0.32, 0.045, 0.16, f, { bevel: 0.012 });

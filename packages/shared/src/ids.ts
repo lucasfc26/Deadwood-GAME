@@ -46,7 +46,7 @@ export type TaskKind = (typeof TASK_KINDS)[number];
 
 export const ANIMS = [
   'idle', 'walk', 'interact', 'open_door', 'sit', 'talk', 'inspect', 'carry', 'hit', 'death', 'vote',
-  'celebrate', 'suspicious',
+  'celebrate', 'suspicious', 'vault',
 ] as const;
 export type AnimId = (typeof ANIMS)[number];
 

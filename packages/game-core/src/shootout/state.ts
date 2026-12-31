@@ -1,7 +1,8 @@
 import type { GameResult, HostageState, MoveInput, Notification, ServerEvent, ServerEvents, ShootoutScore, ShootoutState } from '@deadwood/protocol';
 import type { ContentKey } from '@deadwood/game-data';
-import type { AnimId, Appearance, Building, Facing, Interactable, MatchSettings, Msg, Phase, PlayerId, Rng, ShootoutMode, TownMap, Vec2, Weather, WorldPos } from '@deadwood/shared';
+import type { AnimId, Appearance, Building, Facing, Interactable, MatchSettings, Msg, Phase, PlayerId, Rng, ShootoutMode, TownMap, Vault, Vec2, Weather, WorldPos } from '@deadwood/shared';
 import type { Rest } from '../match/state.js';
+import type { Glances } from '../world/glances.js';
 import type { AuditEntry, MatchOptions, Outbound, World } from '../contracts.js';
 import type { Ack, ChatMessage, TimelineEntry } from '@deadwood/protocol';
 
@@ -40,6 +41,8 @@ export interface Shooter {
   /** On a seat or inside a hideout; the feet stay where they were. */
   rest: Rest | null;
   restSince: number;
+  /** On the way through a window. */
+  vault: Vault | null;
   /** Untying a hostage. */
   untying: { hostage: Hostage; startedAt: number; endsAt: number } | null;
   nonces: Map<string, Ack>;
@@ -90,6 +93,8 @@ export interface Shootout {
   readonly grounds: Vec2[];
   readonly openDoors: Set<string>;
   readonly doorOpen: (id: string) => boolean;
+  /** Null when the town is seen from above. */
+  readonly glances: Glances | null;
   bodies: { id: string; player: Shooter; pos: WorldPos }[];
   out: Outbound[];
   audit: AuditEntry[];

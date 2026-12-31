@@ -133,7 +133,7 @@ export function useAbility(m: Match, p: Player, cmd: AbilityCmd): void {
   const blocked = blockedReason(m, p, rt);
   if (blocked) throw new RuleError(blocked);
   if (rt.readyAt > m.now) return fail('error.cooldown', { seconds: Math.ceil((rt.readyAt - m.now) / 1000) });
-  if (p.casting || p.interacting) return fail('error.busy');
+  if (p.vault || p.casting || p.interacting) return fail('error.busy');
   const def = rt.def;
   const target = resolveTarget(m, p, def, cmd.target);
   const reach = inReach(m, p, def, target, (def.targetRules.range ?? 0) + START_SLACK);

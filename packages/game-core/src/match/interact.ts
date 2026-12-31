@@ -10,7 +10,7 @@ import { jobAt, placeOf, progressErrand } from './errands.js';
 import { takeRelic } from './effects/deceit.js';
 import { fail } from './errors.js';
 import { callMeeting } from './phases.js';
-import { hideoutOf, overTheSill, seatOn } from './places.js';
+import { hideoutOf, overTheSill, seatOn, vaultOver } from './places.js';
 import { finishManhunt, freightAt, returnGold, takeSack, vaultIsOpen, wantedActive } from './events.js';
 import { giveEvidence, makeEvidence } from './evidence.js';
 import { bountyClue } from './goals.js';
@@ -55,7 +55,7 @@ export function startInteraction(m: Match, p: Player, cmd: InteractCmd): void {
   const item = find(m, cmd.targetId);
   if (!item) return fail('error.no_such_thing');
   if (p.frozen || m.phase === 'FINISHED') return fail('error.not_now');
-  if (p.casting || (p.interacting && Number.isFinite(p.interacting.endsAt))) return fail('error.busy');
+  if (p.vault || p.casting || (p.interacting && Number.isFinite(p.interacting.endsAt))) return fail('error.busy');
   const job = p.alive && pressing(m, p, item) ? null : jobAt(p, item);
   // The dead go through walls, and only have their own unfinished business.
   if (!p.alive && ((!job && item.kind !== 'stairs') || !m.settings.rules.ghosts || p.left)) return fail('error.dead');
@@ -212,9 +212,7 @@ const HANDLERS: Record<InteractKind, Handler> = {
     }
     const landing = overTheSill(m.world, w, p.pos, m.doorOpen);
     if (!landing) return tell(m, p, msg('error.window_blocked'), 'window');
-    p.pos = landing;
-    m.losCache.clear();
-    trackPlaces(m, p);
+    p.vault = vaultOver(w, p.pos, landing, m.now);
     commit(m, p, { act: 'act.window', weight: 0.15, radius: 12 }, p.pos);
     if (m.phase === 'NIGHT') {
       m.news.windows.push({ placeName: buildingName(m, w.buildingId), clock: clockAt(m) });

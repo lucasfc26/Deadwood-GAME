@@ -1,15 +1,15 @@
-import type { Appearance } from '@deadwood/shared';
+import { PERSON, type Appearance } from '@deadwood/shared';
 
 // What both renderers agree on. Nothing here may load either of them.
 
 /** Height at which guns are held, in world units. */
-export const GUN_Z = 0.55;
+export const GUN_Z = 0.55 * PERSON;
 
 /** Tiles per second at which the feet of each clip do not slide. */
-export const WALK_CLIP = 3.75;
-export const CARRY_CLIP = 3.1;
+export const WALK_CLIP = 3.75 * PERSON;
+export const CARRY_CLIP = 3.1 * PERSON;
 /** Tiles between two footsteps. */
-export const PACE = 1.05;
+export const PACE = 1.05 * PERSON;
 
 /** `ActorView.carrying` -> effect frame. Unknown items look like a sack. */
 export const HELD: Record<string, 'bucket' | 'sack' | 'letter' | 'crate' | 'bottle' | 'bundle' | 'flowers'> = {

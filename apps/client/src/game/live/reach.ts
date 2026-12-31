@@ -1,5 +1,5 @@
 import { withinReach, type DoorOpen, type World } from '@deadwood/game-core';
-import { STOREY, type Interactable, type WorldPos } from '@deadwood/shared';
+import { PERSON, STOREY, type Interactable, type WorldPos } from '@deadwood/shared';
 import type { HoverTarget } from '../../contracts';
 import { IN_A_FIGHT, promptHeight, REPORT_REACH, STICKY, type Extra, type Targeting } from '../scene/interaction';
 import type { Corpse, Person } from './people';
@@ -54,7 +54,7 @@ export class Reach {
     return best ? this.thing(best) : null;
   }
   private someone(pos: WorldPos): Pick | null {
-    for (const e of this.people ?? []) if (e.level === pos.level && Math.hypot(e.x - pos.x, e.y - pos.y) <= 1.7 && this.world.lineOfSight(pos, { x: e.x, y: e.y, level: e.level }, this.doorOpen)) return { kind: 'interactable', id: e.id, labelKey: e.labelKey, inRange: true, x: e.x, y: e.y, z: e.level * STOREY + 1.35 };
+    for (const e of this.people ?? []) if (e.level === pos.level && Math.hypot(e.x - pos.x, e.y - pos.y) <= 1.7 && this.world.lineOfSight(pos, { x: e.x, y: e.y, level: e.level }, this.doorOpen)) return { kind: 'interactable', id: e.id, labelKey: e.labelKey, inRange: true, x: e.x, y: e.y, z: e.level * STOREY + 1.35 * PERSON };
     return null;
   }
   private fallen(pos: WorldPos, bodies: Iterable<Corpse>): Pick | null {

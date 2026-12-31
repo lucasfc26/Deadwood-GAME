@@ -44,11 +44,13 @@ O bando sempre tem pelo menos um ofício capaz de matar. Com menos de três fora
 - **Rescue:** xerifes contra bandidos. Dois reféns ficam em casas diferentes; os xerifes vencem ao levar um deles à delegacia, e os
   bandidos vencem se o tempo acabar. Derrubar todo o outro time também vence.
 - **Mira:** o mouse aponta e as teclas andam. Segurar o botão estreita o funil durante 1,3 s, até um mínimo que nunca é zero. Um
-  clique rápido atira com o funil aberto. O tiro sai em um ponto sorteado dentro do funil.
+  clique rápido atira com o funil aberto, da largura de dois personagens. O tiro sai em um ponto sorteado dentro do funil.
+- **Acerto:** quando a bala pega alguém, um X e um estalo avisam só quem atirou.
 - **Arma:** 1 segundo entre tiros, 4 segundos para recarregar. Vidas, balas por pente e duração são escolhidas na sala.
 - **Volta:** quem ainda tem vidas volta em 3 segundos (xerifes do Rescue, em 10), protegido por 2,5 s ou até atirar.
 - **Refém:** soltar leva 9 segundos parado; quem conduz anda mais devagar e não pula janela nem se esconde.
-- **Janelas:** dá para pular para dentro e para fora; do segundo andar, só para a rua.
+- **Janelas:** dá para pular para dentro e para fora; do segundo andar, só para a rua. O pulo leva quase 1 segundo, à vista de todos, e
+  nesse tempo não se atira.
 - **Esconderijos:** o adversário deixa de ver quem está dentro, mas as balas atravessam. Dura 15 segundos, e então a pessoa espirra e
   sai; só pode se esconder de novo 6 segundos depois. Andar ou mirar também tira de lá.
 - **Sentar, beber e tocar o sino** também funcionam. Não dão vantagem.
@@ -273,3 +275,8 @@ O anfitrião escolhe, na aba **Modo**, a visão de todos na sala:
 - **Primeira pessoa:** pelos olhos do personagem. Você vê os próprios braços, tronco e pernas, e as mãos seguram a arma ou o que estiver carregando.
 
 Nas duas últimas, o mouse gira a visão, W anda para onde se olha e Esc solta o mouse.
+
+Também nas duas últimas, só parede, piso e porta fechada escondem alguém: de resto, vê-se até o fim da cidade. À noite e com tempo ruim, quem
+está longe aparece como vulto, sem nome. Na isométrica continua valendo o limite de distância.
+
+Ao morrer, a câmera sai do personagem e mostra o corpo caindo. Nos modos de tiro, ele renasce depois; no modo história, segue como fantasma.

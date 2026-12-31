@@ -1,4 +1,4 @@
-import { SIM, facingFromVector } from '@deadwood/shared';
+import { SIM, facingFromVector, vaultAt } from '@deadwood/shared';
 import { walk } from '../world/stairs.js';
 import type { Match, Player } from './state.js';
 import { leaveFootprint, trackPlaces } from './traces.js';
@@ -7,6 +7,17 @@ const OPEN = (): boolean => true;
 
 export function stepMovement(m: Match, p: Player): void {
   p.moving = false;
+  if (p.vault) {
+    const { k, x, y, level } = vaultAt(p.vault, m.now);
+    if (level !== p.pos.level) m.losCache.clear();
+    p.pos = { x, y, level };
+    p.facing = facingFromVector(p.vault.way.x, p.vault.way.y);
+    if (p.carriedBody) p.carriedBody.pos = { ...p.pos };
+    if (k < 1) return;
+    p.vault = null;
+    if (p.alive) trackPlaces(m, p);
+    return;
+  }
   const { dx, dy } = p.input;
   const len = Math.hypot(dx, dy);
   if (len < 0.05 || p.frozen || p.left || p.trappedUntil > m.now) return;

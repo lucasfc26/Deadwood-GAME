@@ -20,6 +20,7 @@ import { assignRoles, ensureHeirloom, runtimeOf } from './roster.js';
 import type { Match, Player } from './state.js';
 import { fadeFootprints } from './traces.js';
 import { accuse, broadcastTrial, castVote, endDefense, removeFromTrial, reportable } from './trial.js';
+import { glancesFor } from '../world/glances.js';
 import { buildSnapshot, isTrial, perceive } from './visibility.js';
 
 const SEAT_COLORS = ['#c0392b', '#2e86c1', '#28a06a', '#d4a017', '#8e44ad', '#d9772b', '#17a2a2', '#c2528b', '#7f8c3a', '#5d6d9e', '#a0522d', '#4b4b4b'];
@@ -323,7 +324,7 @@ function createState(opts: MatchOptions, world: World): Match {
     burgled: new Map(), usedShared: new Map(), breakIns: new Map(), thefts: [], medicineStock: 2, pianoUntil: null, bellReadyAt: 0,
     paused: null, crisis: null, fuse: null, sabotageReadyAt: 0, traps: [], exposed: false, ruined: false, phaseDirty: false,
     trial: null, events: [], eventHistory: [], darkBuildings: new Set(), sightFactor: 1, footprintDecay: 1, news: noNews(0),
-    shapeIds: new Map(), losCache: new Map(),
+    shapeIds: new Map(), losCache: new Map(), glances: glancesFor(opts.settings.camera.view, world, (id) => openDoors.has(id)),
     chatLog: [], out: [], audit: [], timeline: [], phasesLog: [], tracks: new Map(), nextSampleAt: opts.now, printSalt: root.fork('prints').int(1, 0x7fffffff),
     finished: false, result: null, winners: null, curtainAt: 0,
   };
@@ -346,7 +347,7 @@ function seatPlayers(m: Match): void {
       id: s.id, name: s.name, appearance: s.appearance, color: SEAT_COLORS[seat % SEAT_COLORS.length] as string, seat, role, faction: role.faction,
       abilities: role.abilities.map(runtimeOf), alive: true, publiclyDead: false, publicRole: false, left: false, diedAt: null, cell: null,
       connected: true, disconnectedAt: null, pos, facing: 0, input: { seq: -1, dx: 0, dy: 0 }, moving: false, frozen: false,
-      gesture: null, sitting: false, hidden: false, rest: null, casting: null, interacting: null, carrying: null, carriedBody: null,
+      gesture: null, sitting: false, hidden: false, rest: null, vault: null, casting: null, interacting: null, carrying: null, carriedBody: null,
       sole: soles[seat] ?? 0, dollars: 5, items: new Map(), evidence: new Set(), goal: { targetId: null, progress: 0, goal: 1, done: false },
       errands: [], extraErrand: null, bells: m.settings.meetings.bells, trapsLeft: TRAPS_EACH, trapReadyAt: 0, trappedUntil: 0, chill: 0,
       protections: [], lastPatient: null, selfProtected: 0, blessing: null, framed: null,

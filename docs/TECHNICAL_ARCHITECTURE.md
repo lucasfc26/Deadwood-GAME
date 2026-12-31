@@ -71,8 +71,9 @@ usadas pela MaselCorp Games.
 
 `MatchSettings.camera` guarda a visão da sala (`iso`, `third`, `first`) e o zoom isométrico (`number` = igual para todos, `null` = cada um
 escolhe). `apps/client/src/game/index.ts` carrega só o motor pedido: o 2D (Phaser) ou o 3D (`game/live` + `art/live`, Three.js). O que os dois
-compartilham fica em `game/scene/looks.ts`, que não pode importar nenhum deles. O servidor não muda: envia os mesmos dados nas três visões
-e continua decidindo o que cada um enxerga.
+compartilham fica em `game/scene/looks.ts`, que não pode importar nenhum deles. O servidor continua decidindo o que cada um enxerga. Na
+isométrica vale o limite de distância; em primeira e terceira pessoa vale `world/glances.ts`: só paredes, pisos e portas fechadas escondem, e
+conta o que a câmera pode ver de trás do jogador. O nome só aparece com linha livre até a câmera (`nameInSight`).
 
 O que mantém o quadro leve, em `art/live`:
 
@@ -88,3 +89,12 @@ chamadas por quadro. A visão de cima não foi alterada em desempenho.
 
 **Corpo em primeira pessoa:** `game/live/hands.ts` decide onde as mãos e as pernas devem estar (`OwnBody`), e `art/live/body.ts` leva o esqueleto
 até lá, sem a cabeça. É o mesmo modelo que os outros veem; só a pose é própria. Os outros jogadores não recebem nada disso.
+
+**Tamanho das pessoas:** `PERSON` (0,8) em `shared/iso.ts` vale para corpos, sombras, mãos, arma e altura dos olhos nas três visões.
+
+**Mouse:** `game/live/mouse.ts` descarta os saltos que o navegador inventa com o mouse capturado: um salto isolado e muito maior que os
+anteriores espera o próximo aviso confirmar a direção.
+
+**Janela:** o servidor move o corpo por `vaultAt` (`shared/vault.ts`), e o cliente reproduz o mesmo caminho com o relógio do servidor (`game/sim/passage.ts`).
+
+**Queda:** `art/live/ragdoll.ts` é só visual e roda no cliente. O corpo que fica no chão continua onde o servidor diz.

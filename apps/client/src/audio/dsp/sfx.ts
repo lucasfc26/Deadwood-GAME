@@ -493,6 +493,18 @@ export const SFX: Record<SfxId, SfxDef> = {
       return out;
     },
   }),
+  // Your own bullet found somebody: two dry ticks, over everything else.
+  hit_marker: ui({
+    lufs: -20, takes: 2, poly: 2, priority: 3,
+    render: (r, n) => {
+      const out = seconds(0.22, r);
+      for (const [at, k] of [[0, 1], [0.055, 1.24]] as const) {
+        mix(out, partials(seconds(0.14, r), r, [{ hz: 1850 * k, amp: 0.6, decay: 0.03 }, { hz: 3100 * k, amp: 0.3, decay: 0.018 }]), r, at);
+        mix(out, noiseHit(r, n, { length: 0.012, decay: 0.002, lo: 1800, hi: 8000, gain: 0.5 }), r, at);
+      }
+      return out;
+    },
+  }),
   task_done: ui({
     lufs: -24, takes: 2,
     render: (r, n, k) => phrase(r, 1.1, k, [[0, 'banjo', 67, 0.6], [0.09, 'banjo', 71, 0.6], [0.18, 'banjo', 74, 0.65], [0.29 + n.range(0, 0.01), 'banjo', 79, 0.8]]),

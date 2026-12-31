@@ -1,6 +1,8 @@
-import { STOREY, type Level, type Prop, type PropKind, type TownMap } from '@deadwood/shared';
+import { PERSON, STOREY, type Level, type Prop, type PropKind, type TownMap } from '@deadwood/shared';
 
-/** Height of each seat above the one the sitting pose was made for, in world units. */
+/** Height of the seat the sitting pose was made for; smaller people have to be lifted onto it. */
+const LIFT = 0.27 * (1 - PERSON);
+/** Height of each seat above that one, in world units. */
 const SEAT_RISE: Partial<Record<PropKind, number>> = { chair: 0.17, bench: 0.15, stool: 0.32, pew: 0.17 };
 
 /** Tells how high the seat at some point is. */
@@ -11,7 +13,7 @@ export class Seats {
   }
   rise(x: number, y: number, level: Level): number {
     const seat = this.props.find((p) => p.level === level && Math.hypot(p.x - x, p.y - y) < 0.75);
-    return seat ? (SEAT_RISE[seat.kind] ?? 0) : 0;
+    return seat ? (SEAT_RISE[seat.kind] ?? 0) + LIFT : 0;
   }
 }
 

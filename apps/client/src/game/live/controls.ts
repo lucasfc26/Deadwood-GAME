@@ -1,5 +1,6 @@
 import type { ControlEvents } from '../scene/controls';
 import type { Steering } from '../sim/predictor';
+import { MouseFilter } from './mouse';
 
 const MOVE: Record<string, readonly [number, number]> = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], KeyD: [1, 0] };
 const TURN: Record<string, number> = { ArrowLeft: 1, ArrowRight: -1 };
@@ -36,6 +37,7 @@ export class LookControls {
   private loose = false;
   /** A list or a job on the screen needs the pointer; looking still works by dragging. */
   private lent = false;
+  private readonly mouse = new MouseFilter();
 
   constructor(private readonly surface: HTMLElement, private readonly events: ControlEvents, private readonly onLock: (locked: boolean) => void) {
     const o = { signal: this.abort.signal };
@@ -43,7 +45,7 @@ export class LookControls {
     window.addEventListener('keyup', (e) => { this.held.delete(e.code); this.muted.delete(e.code); }, o);
     window.addEventListener('blur', () => this.release(), o);
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); }, o);
-    document.addEventListener('pointerlockchange', () => { if (this.locked) this.loose = false; else { this.dragging = false; if (this.pressed) this.events.cancel(); this.pressed = false; } this.onLock(this.locked); }, o);
+    document.addEventListener('pointerlockchange', () => { this.mouse.forget(); if (this.locked) this.loose = false; else { this.dragging = false; if (this.pressed) this.events.cancel(); this.pressed = false; } this.onLock(this.locked); }, o);
     document.addEventListener('pointerlockerror', () => this.refused(), o);
     surface.addEventListener('pointerdown', (e) => {
       if (!this.enabled) return;
@@ -55,9 +57,9 @@ export class LookControls {
     window.addEventListener('pointerup', (e) => { this.dragging = false; if (e.button === 0 && this.pressed) { this.pressed = false; this.events.letGo(); } }, o);
     window.addEventListener('pointermove', (e) => {
       if (!this.enabled || !(this.locked || this.dragging || (this.loose && !this.lent && e.target === surface))) return;
-      // Some browsers report one huge jump right after capturing the pointer.
-      if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
-      this.turn(e.movementX * PER_PIXEL * this.sensitivity, e.movementY * PER_PIXEL * this.sensitivity);
+      // One event may stand for several reports of the mouse: an invented one among them must not spoil the rest.
+      const parts = e.getCoalescedEvents?.() ?? [], whole = parts.length > 1 && Math.abs(parts.reduce((n, p) => n + p.movementX, 0) - e.movementX) < 3 && Math.abs(parts.reduce((n, p) => n + p.movementY, 0) - e.movementY) < 3;
+      for (const p of whole ? parts : [e]) { const m = this.mouse.take(p.movementX, p.movementY, p.timeStamp); if (m.x !== 0 || m.y !== 0) this.turn(m.x * PER_PIXEL * this.sensitivity, m.y * PER_PIXEL * this.sensitivity); }
     }, o);
     surface.addEventListener('contextmenu', (e) => e.preventDefault(), o);
     surface.addEventListener('wheel', (e) => { e.preventDefault(); this.events.wheel(e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY); }, { ...o, passive: false });
@@ -72,8 +74,9 @@ export class LookControls {
   }
   capture(): void {
     if (this.locked || !this.enabled || this.lent) return;
-    // Old browsers return nothing, new ones a promise that fails when there was no click.
-    try { void Promise.resolve(this.surface.requestPointerLock?.()).catch(() => this.refused()); } catch { this.refused(); }
+    // Straight from the mouse where that is possible: the system's own pointer is what jumps. Old browsers return nothing, new ones a promise that fails when there was no click.
+    const ask = (o?: PointerLockOptions): Promise<void> => Promise.resolve(this.surface.requestPointerLock?.(o));
+    try { void ask({ unadjustedMovement: true }).catch((e: unknown) => { if (e instanceof DOMException && e.name === 'NotSupportedError') return ask(); throw e; }).catch(() => this.refused()); } catch { this.refused(); }
   }
   /** Gives the pointer to the interface and takes it back. */
   lend(on: boolean): void {

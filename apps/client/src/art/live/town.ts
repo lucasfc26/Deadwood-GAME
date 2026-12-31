@@ -296,7 +296,9 @@ class Town implements LiveTown {
     }
     const own = this.houses.find((h) => h.inside);
     // One sees through a house whose doors stand open.
-    eye.screen.set(eye.pos, this.houses.filter((h) => h.shown[0] === 0 && h.shown[1] === 0).map((h) => h.block), own ? own.gaps.filter((g) => g.door === null || this.open.has(g.door)) : null);
+    // The camera may hang outside while the player stands in the doorway: then the walls are not around it.
+    const b = own?.block, within = b !== undefined && eye.pos.x > b.x0 && eye.pos.x < b.x1 && eye.pos.z > b.y0 && eye.pos.z < b.y1;
+    eye.screen.set(eye.pos, this.houses.filter((h) => h.shown[0] === 0 && h.shown[1] === 0).map((h) => h.block), own && within ? own.gaps.filter((g) => g.door === null || this.open.has(g.door)) : null);
   }
 
   private light(f: LiveFrame): void {

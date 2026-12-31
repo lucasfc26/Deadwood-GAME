@@ -29,11 +29,15 @@ export const GUN = {
   RANGE: 20,
   /** Holding this long narrows the cone all the way. */
   AIM_MS: 1300,
-  /** Half-angles in radians. The narrowest is never zero: a perfect aim can still miss from afar. */
-  SPREAD_MAX: 0.6,
-  SPREAD_MIN: 0.05,
+  /**
+   * Half the width of the funnel at the gun, in tiles. A mere click fires with the wide one, twice as wide as a person;
+   * holding narrows it. It also opens with distance, so a perfect aim can still miss from afar.
+   */
+  WIDE: 0.6,
+  NARROW: 0.06,
+  DRIFT: 0.04,
   /** Distance between the bullet's path and the centre of a body that still hits. */
-  HIT_RADIUS: 0.42,
+  HIT_RADIUS: 0.25,
   RESPAWN_MS: 3000,
   /** Sheriffs in a rescue only need one attempt to work, so each of theirs costs more time. */
   RESPAWN_LAW_MS: 10_000,
@@ -49,8 +53,10 @@ export const GUN = {
   HIDE_AGAIN_MS: 6000,
 } as const;
 
-/** Half-angle of the cone after aiming for `heldMs`. A mere click fires with the widest one. */
-export function spreadAt(heldMs: number): number {
+/** Half the width of the funnel at the gun after aiming for `heldMs`. */
+export function funnelAt(heldMs: number): number {
   const left = 1 - Math.min(1, Math.max(0, heldMs) / GUN.AIM_MS);
-  return GUN.SPREAD_MIN + (GUN.SPREAD_MAX - GUN.SPREAD_MIN) * left * left;
+  return GUN.NARROW + (GUN.WIDE - GUN.NARROW) * left * left;
 }
+/** The same funnel as a half-angle, for a crosshair: how wide it looks on somebody that far away. */
+export const spreadAt = (heldMs: number, distance: number): number => Math.atan(funnelAt(heldMs) / Math.max(1.5, distance) + GUN.DRIFT);

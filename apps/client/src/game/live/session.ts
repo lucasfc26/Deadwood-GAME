@@ -1,6 +1,6 @@
 import { bulletReach, walk, type World } from '@deadwood/game-core';
 import type { GameStart, PhaseInfo, PublicPlayer, SelfState, ShootoutState, Snapshot, TrialState, WorldCue } from '@deadwood/protocol';
-import { facingFromVector, FLOORS, SHERIFFS, SIM, spreadAt, STOREY, TERRAINS, type Facing, type Interactable, type WorldPos } from '@deadwood/shared';
+import { facingFromVector, FLOORS, funnelAt, GUN, PERSON, VAULT, SHERIFFS, SIM, spreadAt, STOREY, TERRAINS, type Facing, type Interactable, type WorldPos } from '@deadwood/shared';
 import type { AudioDirector, GameViewHooks, HoverTarget, LiveFrame, LiveTown, SfxId } from '../../contracts';
 import { promptHeight, type Extra, type Targeting } from '../scene/interaction';
 import { Mood } from '../scene/mood';
@@ -8,19 +8,22 @@ import { aim, Guide, Route, type GuideStep } from '../sim/guide';
 import { ServerClock } from '../sim/interpolation';
 import { Predictor, type Steering } from '../sim/predictor';
 import { SightField } from '../sim/sight-field';
+import { Passage } from '../sim/passage';
 import { Seats, Stance } from '../sim/stance';
 import { Boom, FOV, type Eyes } from './camera';
 import type { LookControls } from './controls';
 import { Effects } from './effects';
 import { Overlay } from './overlay';
 import { Hands, LOAD_SCALE } from './hands';
-import { People, Person, yawFrom, yawOf } from './people';
+import { People, Person, sillGrip, yawFrom, yawOf } from './people';
 import { Reach } from './reach';
 
 export interface LiveOptions { reducedMotion: boolean; quality: 'low' | 'medium' | 'high' }
 const ERRAND_PHASES: ReadonlySet<PhaseInfo['phase']> = new Set(['PREPARATION', 'DAY', 'NIGHT']);
 const TRIAL_PHASES: ReadonlySet<PhaseInfo['phase']> = new Set(['DISCUSSION', 'VOTING', 'RESOLUTION']);
 const YELLOW = 0xffd21f;
+/** How long one watches one's own body lie there, and oneself come back. */
+const MOURN_MS = 2800, BACK_MS = 1300;
 
 /** One player's eyes in one match: reads snapshots and input, fills the frames of the live town. No game rules here. */
 export class LiveSession {
@@ -38,6 +41,15 @@ export class LiveSession {
   private readonly effects: Effects;
   private readonly overlay: Overlay;
   private readonly eyes: Eyes;
+  private readonly passage = new Passage();
+  /** Dead or just back: seen from outside, whatever the view of the room. */
+  private outside = false;
+  /** 0..1: the camera has walked around the fallen body and looks down on it. */
+  private orbit = 0;
+  private mourning: { until: number; x: number; y: number; level: WorldPos['level'] } | null = null;
+  private backAt = -Infinity;
+  /** Distance of what the crosshair covers. */
+  private range = 8;
   private readonly rules: GameStart['settings']['rules'];
   private readonly arena: GameStart['shootout'];
   private readonly openDoors = new Set<string>();
@@ -126,12 +138,26 @@ export class LiveSession {
     const guests = (this.arena?.hostages ?? []).map((h): PublicPlayer => ({ ...h, color: '#ffd21f', alive: true, connected: true, role: null }));
     this.people.setPlayers(guests.length > 0 ? [...players, ...guests] : players);
   }
-  setSelf(self: SelfState): void { this.self = self; this.pickErrand(); this.people.setAllies(self.allies.map((a) => a.id)); this.people.local.seen = self.alive ? 'clear' : 'ghost'; }
+  setSelf(self: SelfState): void {
+    // The end is seen from outside: the body falls, and only then one goes on as a ghost.
+    if (this.self?.alive && !self.alive && !this.arena && !this.inTrial && this.placed) this.mourning = { until: performance.now() + MOURN_MS, x: this.pos.x, y: this.pos.y, level: this.pos.level };
+    this.self = self; this.pickErrand(); this.people.setAllies(self.allies.map((a) => a.id)); this.people.local.seen = self.alive ? 'clear' : 'ghost';
+  }
   setTrial(t: TrialState | null): void { this.trial = t; }
   setTargeting(t: Targeting | null): void { this.reach.targeting = t; this.hoverIn = 0; }
   setShootout(s: ShootoutState): void { this.shootout = s; this.lawful = this.arena?.haven != null && s.scores.find((x) => x.id === this.people.local.id)?.team === SHERIFFS; }
   say(id: string, text: string): void { if (this.people.find(id)) this.overlay.say(id, text); }
-  cue(c: WorldCue): void { this.effects.cue(c, this.pos); if (c.kind === 'gunshot' && c.actorId === this.people.local.id) this.kick = 1; }
+  cue(c: WorldCue): void { this.effects.cue(c, this.pos); if (c.kind === 'gunshot') this.shot(c); }
+  private shot(c: WorldCue): void {
+    const own = c.actorId === this.people.local.id, who = c.actorId ? this.people.find(c.actorId) : null;
+    if (who) who.kick = 1;
+    if (own) this.kick = 1;
+    if (!c.hit || !c.to) return;
+    if (own) { this.overlay.hit(); this.audio.play('hit_marker'); }
+    // Whoever was hit is thrown the way the bullet went.
+    const l = Math.hypot(c.to.x - c.x, c.to.y - c.y) || 1;
+    for (const p of [this.people.local, ...this.people.visible()]) if (p !== who && p.body && p.level === c.level && Math.hypot(p.x - c.to.x, p.y - c.to.y) < 0.9) p.body.push = { x: ((c.to.x - c.x) / l) * 2.3, y: ((c.to.y - c.y) / l) * 2.3 };
+  }
 
   private layExtras(): void {
     const sites = (this.phase?.crisis?.sites ?? []).filter((s) => s.done < s.need).map((s) => s.item);
@@ -175,7 +201,8 @@ export class LiveSession {
     const you = s.you;
     if (!this.started) { this.started = true; this.predictor.reset(you, s.ack); this.boom.jump(); this.serverFacing = you.facing; if (!this.inTrial) this.controls.yaw = yawFrom(you.facing); this.people.local.yaw = yawFrom(you.facing); this.sight = s.sight; }
     if (!this.predictor.reconcile(s)) return;
-    this.serverFacing = you.facing; this.serverAnim = you.anim; this.rest = you.rest; this.carrying = you.carrying;
+    if (this.serverAnim === 'death' && you.anim !== 'death' && !this.isGhost) { this.backAt = performance.now(); this.people.local.born = 0; this.effects.rebirth(you.x, you.y, you.level * STOREY); }
+    this.serverFacing = you.facing; this.serverAnim = you.anim; if (you.anim === 'death') this.passage.stop(); else this.passage.tell(you.vault, this.serverNow()); this.rest = you.rest; this.carrying = you.carrying;
     const traps = s.traps ?? [], sprung = (l: typeof traps): string => l.filter((t) => t.sprung).map((t) => t.id).join(), changed = sprung(traps) !== sprung(this.traps);
     this.traps = this.effects.traps = traps; if (changed) this.layExtras();
     this.reach.resting = you.rest?.kind ?? null;
@@ -203,16 +230,17 @@ export class LiveSession {
   private follow(): void {
     const { eye, dir } = this.boom, flat = Math.hypot(dir.x, dir.y) || 1, dx = dir.x / flat, dy = dir.y / flat;
     this.aimAngle = Math.atan2(dy, dx);
-    if (this.eyes === 'first') return;
     let far = bulletReach(this.world, this.doorOpen, this.pos, this.aimAngle, 24);
     for (const p of this.people.visible()) {
       if (p.level !== this.pos.level || p.seen === 'ghost') continue;
       const rx = p.x - eye[0], ry = p.y - eye[2], along = rx * dx + ry * dy;
-      if (along > 1 && along < far + 3 && Math.abs(rx * dy - ry * dx) < 0.55) far = Math.min(far, along - ((this.pos.x - eye[0]) * dx + (this.pos.y - eye[2]) * dy));
+      if (along > 1 && along < far + 3 && Math.abs(rx * dy - ry * dx) < 0.45) far = Math.min(far, along - ((this.pos.x - eye[0]) * dx + (this.pos.y - eye[2]) * dy));
     }
+    this.range = Math.min(GUN.RANGE, Math.max(1.5, far)); if (this.first) return;
     const back = (this.pos.x - eye[0]) * dx + (this.pos.y - eye[2]) * dy, d = back + Math.max(2.5, far);
     this.aimAngle = Math.atan2(eye[2] + dy * d - this.pos.y, eye[0] + dx * d - this.pos.x);
   }
+  private get first(): boolean { return this.eyes === 'first' && !this.outside; }
   private stepGun(): void {
     if (this.aimFrom === null) return;
     if (!this.armed) return this.lowerGun();
@@ -225,7 +253,18 @@ export class LiveSession {
 
   // ---------------------------------------------------------------- player intentions
 
-  private readonly steer = (out: Steering): void => { if ((this.isGhost && !this.rules.ghosts) || this.phase?.phase === 'FINISHED') return; this.controls.steer(out); };
+  /** The server sends whoever the camera could see from around the player; a name over a wall would tell where the others are. */
+  private readonly glanced = new Map<string, { until: number; seen: boolean }>();
+  private readonly nameInSight = (a: Person): boolean => {
+    const now = performance.now(); let g = this.glanced.get(a.id);
+    if (!g) this.glanced.set(a.id, (g = { until: 0, seen: false }));
+    if (now >= g.until) {
+      const { eye } = this.boom, level: WorldPos['level'] = a.level === this.pos.level ? a.level : 1;
+      g.until = now + 90; g.seen = this.world.wallsBetween({ x: eye[0], y: eye[2], level }, { x: a.x, y: a.y, level }, this.doorOpen) === 0;
+    }
+    return g.seen;
+  };
+  private readonly steer = (out: Steering): void => { if (this.mourning || (this.isGhost && !this.rules.ghosts) || this.phase?.phase === 'FINISHED') return; this.controls.steer(out); };
   interactKey(): void {
     const c = this.reach.current;
     if (this.reach.targeting || !c || !c.inRange) return;
@@ -260,7 +299,11 @@ export class LiveSession {
     if (this.started) predictor.advance(rawDt, this.steer, this.hooks.sendMove);
     const lastX = this.pos.x, lastY = this.pos.y, last = this.pos.level;
     predictor.render(this.pos);
-    const leap = Math.hypot(this.pos.x - lastX, this.pos.y - lastY), climbed = this.placed && last !== this.pos.level && leap < 6;
+    const hop = this.passage.at(this.serverNow()); this.hop = hop; if (hop) { this.pos.x = hop.x; this.pos.y = hop.y; this.pos.level = hop.level; }
+    if (this.mourning && now >= this.mourning.until) this.mourning = null;
+    if (this.mourning) { this.pos.x = this.mourning.x; this.pos.y = this.mourning.y; this.pos.level = this.mourning.level; }
+    this.outside = this.serverAnim === 'death' || this.mourning !== null || now - this.backAt < BACK_MS;
+    const leap = Math.hypot(this.pos.x - lastX, this.pos.y - lastY), climbed = !hop && this.placed && last !== this.pos.level && leap < 6;
     if (climbed) this.stance.climb(lastX + this.stance.x - this.pos.x, lastY + this.stance.y - this.pos.y, last, this.pos.level);
     if (leap > 3 && !climbed) this.boom.jump();
     this.stance.update(dt, this.pos, predictor.moving ? null : (this.rest ?? null), this.rest ? this.seats.rise(this.rest.x, this.rest.y, this.pos.level) : 0);
@@ -275,17 +318,19 @@ export class LiveSession {
 
     // Whoever is far from the court watches it from above its floor.
     const { center } = this.world.map.trial, court = this.inTrial && this.isGhost ? this.world.buildingAt({ ...center, level: 0 }) : null, away = court !== null && court !== this.buildingId;
-    const indoors = this.buildingId !== null, seat = this.rest?.kind === 'seat' && !predictor.moving, first = this.eyes === 'first' && !away, tall = me.body?.height ?? 1.55, sight = me.body?.eyes ?? 1;
+    const indoors = this.buildingId !== null, seat = this.rest?.kind === 'seat' && !predictor.moving, first = this.first && !away, down = this.serverAnim === 'death' || this.mourning !== null, tall = me.body?.height ?? 1.55, sight = me.body?.eyes ?? 1;
     const view = away ? { ...center, level: 0 as const, buildingId: court } : { ...this.pos, buildingId: this.buildingId };
-    this.boom.update(dt, away ? 'third' : this.eyes, away
-      ? { x: center.x, y: center.y, z: 0, level: 0, head: 1.3, indoors: true, stride: 0, reach: 4 }
-      : { x: this.pos.x + this.stance.x, y: this.pos.y + this.stance.y, z: this.pos.level * STOREY + this.stance.rise, level: this.pos.level, head: first && this.rest?.kind !== 'hide' ? sight - (seat ? 0.14 : 0) : tall * (seat ? 0.68 : this.rest?.kind === 'hide' ? 0.6 : 0.9), indoors, stride: predictor.moving ? me.speed / SIM.WALK_SPEED : 0 }, controls.yaw, controls.pitch, options.reducedMotion);
+    this.orbit = down && !away ? this.orbit + (1 - this.orbit) * (1 - Math.exp(-dt / 420)) : 0;
+    const round = this.orbit, yaw = controls.yaw + round * 1.15, pitch = controls.pitch + (Math.min(controls.pitch, -0.5) - controls.pitch) * round;
+    this.boom.update(dt, first ? 'first' : 'third', away
+      ? { x: center.x, y: center.y, z: 0, level: 0, head: 1.3 * PERSON, indoors: true, stride: 0, reach: 4 }
+      : { x: this.pos.x + this.stance.x, y: this.pos.y + this.stance.y, z: hop ? hop.z : this.pos.level * STOREY + this.stance.rise, level: this.pos.level, head: first && this.rest?.kind !== 'hide' ? sight - (seat ? 0.14 * PERSON : 0) : tall * (down ? 0.45 : seat ? 0.68 : this.rest?.kind === 'hide' ? 0.6 : 0.9), indoors, stride: predictor.moving ? me.speed / SIM.WALK_SPEED : 0 }, yaw, pitch, options.reducedMotion);
     this.stepGun(); this.moveLocal(dt, lastX, lastY);
     const { eye, dir } = this.boom;
 
-    const own = this.eyes === 'first' && !away; if (own) this.showSelf(dt); else me.own = null;
+    const own = first; if (own) this.showSelf(dt); else me.own = null;
     const inside = (a: Person): boolean => this.world.isIndoors(a);
-    people.update(dt, now, this.clock, this.time, inside, this.inPlainView, this.onStep, !away && !own && this.boom.cramped, this.eyes === 'third' && !away ? this.boom.eye : null);
+    people.update(dt, now, this.clock, this.time, inside, this.inPlainView, this.onStep, this.mourning !== null || (!away && !own && !down && this.boom.cramped), away ? null : this.boom.eye, own, this.onRise);
     this.effects.amount = { low: 0.4, medium: 0.7, high: 1 }[options.quality] * (options.reducedMotion ? 0.5 : 1);
     const lights = this.effects.update(dt, this.time, this.serverNow(), view, eye, dir);
     for (const a of [me, ...people.visible()]) this.aura(a, dt / 1000);
@@ -294,21 +339,21 @@ export class LiveSession {
     for (const a of people.visible()) { a.targetable = this.reach.targeting?.target === 'player' && a.seen !== 'ghost' && Math.hypot(a.x - this.pos.x, a.y - this.pos.y) <= (this.reach.targeting.range ?? Infinity); a.hovered = this.reach.current?.kind === 'player' && this.reach.current.id === a.id; }
     this.marks();
 
-    const g = this.mood.grade, aiming = this.aimFrom !== null, half = aiming ? spreadAt(this.serverNow() - this.aimFrom!) : 0, zoom = aiming ? 1 - 0.16 * (1 - Math.min(1, half / 0.6)) : 1;
-    this.fov += ((away ? FOV.third : FOV[this.eyes]) * zoom - this.fov) * Math.min(1, dt / 110);
+    const g = this.mood.grade, aiming = this.aimFrom !== null, held = aiming ? this.serverNow() - this.aimFrom! : 0, half = aiming ? spreadAt(held, this.range) : 0, steady = aiming ? 1 - (funnelAt(held) - GUN.NARROW) / (GUN.WIDE - GUN.NARROW) : 0, zoom = 1 - 0.16 * steady;
+    this.fov += ((first ? FOV.first : FOV.third) * zoom - this.fov) * Math.min(1, dt / 110);
     this.kick *= Math.exp(-dt / 90);
     const shake = options.reducedMotion ? 0 : this.effects.shake * 0.035, open = this.isGhost || this.inTrial || this.phase?.phase === 'FINISHED';
     const mark = this.lead ? this.guide.item(this.lead.itemId) : null;
     const frame: LiveFrame = {
-      eye, yaw: controls.yaw + shake * Math.sin(this.time * 61), pitch: controls.pitch + shake * Math.sin(this.time * 47) + this.kick * 0.02, fov: this.fov, time: this.time, dtMs: rawDt, x: view.x, y: view.y, level: view.level, buildingId: view.buildingId,
+      eye, yaw: yaw + shake * Math.sin(this.time * 61), pitch: pitch + shake * Math.sin(this.time * 47) + this.kick * 0.02, fov: this.fov, time: this.time, dtMs: rawDt, x: view.x, y: view.y, level: view.level, buildingId: view.buildingId,
       sight: open ? 90 : this.sight, ambient: g.ambient, haze: g.haze, hazeAmount: Math.min(1, (g.hazeAmount + 0.3 * this.mood.snow + 0.12 * this.mood.dust) * (view.buildingId ? 0.35 : 1)), snow: this.mood.snow, night: g.night, sun: g.sunAlpha, flash: this.mood.flash, lantern: !this.isGhost && !away, dark: this.dark,
       lampLit: this.lampLit, lights, mark: mark ? { x: mark.x, y: mark.y, level: mark.level, refId: mark.refId } : null,
     };
     this.town.render(frame);
-    this.overlay.update(this.town, people.named(), me, eye, this.width);
+    this.overlay.update(this.town, people.named(), me, eye, this.nameInSight);
     this.publish(); this.pointTheWay();
     const ready = this.serverNow() >= Math.max(this.gun?.nextShotAt ?? 0, this.gun?.reloadUntil ?? 0);
-    this.overlay.crosshair(aiming ? Math.max(5, (Math.tan(half) / Math.tan(this.fov / 2)) * this.height * 0.5) : null, !ready && aiming ? '#b0a596' : half > 0 && half < 0.07 ? '#ffd21f' : this.reach.targeting ? '#ff9a7a' : '#fff3dc', controls.engaged || this.reach.targeting !== null);
+    this.overlay.crosshair(aiming ? Math.max(5, (Math.tan(half) / Math.tan(this.fov / 2)) * this.height * 0.5) : null, !ready && aiming ? '#b0a596' : steady > 0.97 ? '#ffd21f' : this.reach.targeting ? '#ff9a7a' : '#fff3dc', (controls.engaged || this.reach.targeting !== null) && !down);
     const total = this.busyUntil - this.busyFrom, t = this.serverNow(); this.overlay.progress(t < this.busyUntil && total > 80 ? Math.min(1, (t - this.busyFrom) / total) : null);
     this.report(dt);
   }
@@ -317,13 +362,15 @@ export class LiveSession {
 
   /** What one sees of oneself: legs, chest, arms, and what they hold. */
   private readonly hands = new Hands();
+  private hop: ReturnType<Passage['at']> = null;
+  private readonly onRise = (a: Person): void => this.effects.rebirth(a.x, a.y, a.z);
   private showSelf(dt: number): void {
     const me = this.people.local, { controls, predictor: p } = this, now = this.serverNow(), armed = this.arena !== undefined && !this.isGhost && this.gun !== undefined, a = me.anim;
     const item = this.carrying ? (this.carrying === 'body' ? 'bundle' as const : HANDS[this.carrying] ?? 'sack') : null;
     me.own = this.hands.update(dt, {
       eye: this.boom.eye, yaw: controls.yaw, pitch: controls.pitch, heading: p.moving && me.speed > 0.35 ? yawOf(p.steering.dx, p.steering.dy) : null, pace: me.speed / SIM.WALK_SPEED,
       seated: me.rest === 'seat' && this.rest ? yawFrom(this.rest.facing) : null, item, armed, aiming: this.aimFrom !== null, reloading: Math.max(0, (this.gun?.reloadUntil ?? 0) - now),
-      busy: !p.moving && (a === 'interact' || a === 'open_door' || a === 'inspect' || this.busyUntil > now || this.self?.task != null), acting: a === 'celebrate' || a === 'hit' || a === 'death', gesture: a === 'vote' ? 'point' : a === 'talk' ? 'talk' : null, kick: this.kick, calm: this.options.reducedMotion,
+      busy: !p.moving && (a === 'interact' || a === 'open_door' || a === 'inspect' || this.busyUntil > now || this.self?.task != null), acting: a === 'celebrate' || a === 'hit' || a === 'death', gesture: a === 'vote' ? 'point' : a === 'talk' ? 'talk' : null, sill: this.hop && this.hop.k > VAULT.GRAB && this.hop.k < VAULT.FREE - 0.12 ? sillGrip(this.hop.vault) : null, kick: this.kick, calm: this.options.reducedMotion,
     });
     if (item && !armed) this.town.item(item, this.hands.load.x, this.hands.load.y, this.hands.load.z, controls.yaw, LOAD_SCALE);
   }
@@ -334,8 +381,10 @@ export class LiveSession {
     a.x = this.pos.x + this.stance.x; a.y = this.pos.y + this.stance.y; a.rise = this.stance.rise; a.tuck = this.stance.tuck; a.rest = p.moving ? undefined : this.rest?.kind; a.level = this.pos.level; a.carrying = this.carrying;
     const carry = this.serverAnim === 'carry', s = p.steering;
     if (p.moving) { a.yaw = yawOf(s.dx, s.dy); this.stoppedFor = 0; } else { this.stoppedFor += dt; if (this.rest) a.yaw = yawFrom(this.rest.facing); else if (this.stoppedFor > 450) a.yaw = yawFrom(this.serverFacing); }
+    if (this.hop) { a.vault = this.hop.vault; a.leap(this.serverNow()); this.stoppedFor = 0; return; }
+    a.vault = null;
     if (this.stance.riding) { a.speed = SIM.WALK_SPEED; a.anim = carry ? 'carry' : 'walk'; return; }
-    const still = this.aimFrom !== null ? (this.eyes === 'first' ? 'idle' : 'vote') : this.serverAnim === 'walk' ? 'idle' : this.serverAnim;
+    const still = this.aimFrom !== null || this.serverAnim === 'walk' || this.serverAnim === 'vault' ? 'idle' : this.serverAnim;
     a.anim = p.moving && a.speed > 0.35 ? (carry ? 'carry' : 'walk') : still;
   }
   private updatePlace(): void {
@@ -346,8 +395,8 @@ export class LiveSession {
   /** Prisoners come from public knowledge, so the client itself must respect walls and darkness. */
   private readonly inPlainView = (a: Person): boolean => {
     if (this.isGhost || this.inTrial || this.phase?.phase === 'FINISHED') return true;
-    if (this.pos.level !== a.level || Math.hypot(a.x - this.pos.x, a.y - this.pos.y) > this.sight) return false;
-    return this.world.lineOfSight(this.pos, { x: a.x, y: a.y, level: a.level }, this.doorOpen);
+    if (this.pos.level !== a.level ) return false;
+    return this.world.wallsBetween(this.pos, { x: a.x, y: a.y, level: a.level }, this.doorOpen) === 0;
   };
   private readonly onStep = (a: Person): void => {
     const { map } = this.world, tile = Math.floor(a.y) * map.width + Math.floor(a.x), floor = FLOORS[map.floors[a.level][tile] ?? 0] ?? 'none', ground = TERRAINS[map.terrain[tile] ?? 0] ?? 'sand';
@@ -355,7 +404,7 @@ export class LiveSession {
     if (floor !== 'none') id = floor === 'stone' || floor === 'tile' ? 'step_stone' : floor === 'carpet' ? 'step_grass' : floor === 'dirt_floor' ? 'step_sand' : 'step_wood';
     else if (ground === 'grass') id = 'step_grass'; else if (ground === 'boardwalk') id = 'step_wood'; else if (ground === 'rock' || ground === 'gravel' || ground === 'rail') id = 'step_stone'; else dust = true;
     this.audio.play(id, { at: { x: a.x, y: a.y, level: a.level }, gain: 0.42 * (a.local ? 0.8 : 1), muffled: !a.local && this.world.wallsBetween(this.pos, a, this.doorOpen) > 0 });
-    if (dust && this.mood.rain < 0.5) this.effects.puffs(a.x, a.y, a.z + 0.05, 2, 0xe2b987, 0.25, 0.7, 0.14);
+    if (dust && this.mood.rain < 0.5) this.effects.puffs(a.x, a.y, a.z + 0.05, 2, 0xe2b987, 0.25 * PERSON, 0.7, 0.14);
   };
   /** Particles that players wear; on a silhouette they would give the wearer away. */
   private aura(a: Person, dt: number): void {

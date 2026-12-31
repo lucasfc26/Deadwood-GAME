@@ -247,7 +247,7 @@ describe('town life', () => {
       t.engine.drain();
       const before = JSON.stringify([p.pos, p.sitting, p.hidden, [...t.m.openDoors]]);
       const ack = touch(t, p, i.id);
-      t.run(i.durationMs + 100);
+      t.run(i.kind === 'window' ? 1600 : i.durationMs + 100);
       const out = t.engine.drain();
       if (i.kind === 'vault') {
         expect(ack).toEqual(refused('error.vault_locked'));

@@ -1,7 +1,7 @@
 import type { ActorView, BodyView, FootprintView, PublicPlayer, Snapshot } from '@deadwood/protocol';
-import { STOREY, vectorFromFacing, type AnimId, type Appearance, type Facing, type Level } from '@deadwood/shared';
-import type { LiveBody, LiveItem, LiveTown, OwnBody } from '../../contracts';
-import { CARRY_CLIP, GUN_Z, HELD, PACE, STRANGER, WALK_CLIP } from '../scene/looks';
+import { PERSON, STOREY, VAULT, vaultAt, vectorFromFacing, type AnimId, type Appearance, type Facing, type Level, type Vault } from '@deadwood/shared';
+import type { LiveBody, LiveItem, LiveTown, OwnBody, Reach } from '../../contracts';
+import { CARRY_CLIP, HELD, PACE, STRANGER, WALK_CLIP } from '../scene/looks';
 import { ActorTrack, newPose, type ServerClock } from '../sim/interpolation';
 import type { Seats } from '../sim/stance';
 import { wrap } from './controls';
@@ -9,6 +9,12 @@ import { wrap } from './controls';
 export const yawOf = (dx: number, dy: number): number => Math.atan2(dx, dy);
 export const yawFrom = (f: Facing): number => { const v = vectorFromFacing(f); return yawOf(v.dx, v.dy); };
 const FADE_MS = 180;
+/** Somebody back from the dead takes this long to appear. */
+const REBIRTH_MS = 650;
+/** Height at which a gun is aimed, and how far in front of the chest. */
+export const AIM_Z = 0.6;
+const AIM_AHEAD = 0.36, GUN_SIZE = 1.05;
+const reach = (): Reach => ({ x: 0, y: 0, z: 0, weight: 0, fist: 0.8 });
 
 /** One body in the town, whoever it belongs to. */
 export class Person {
@@ -32,6 +38,18 @@ export class Person {
   rest: ActorView['rest'];
   aim: number | undefined;
   shield = false;
+  /** On the way through a window, on the clock of whoever draws it. */
+  vault: Vault | null = null;
+  /** The gun jumps after a shot. */
+  kick = 0;
+  /** 0 = arms at the side, 1 = both on the gun. */
+  private raise = 0;
+  private raisedFor = 0;
+  private pointing = 0;
+  private legs = 0;
+  private readonly arms = { left: reach(), right: reach() };
+  /** 0..1 since coming back to life. */
+  born = 1;
   /** Set while the camera looks through this person's eyes. */
   own: OwnBody | null = null;
   targetable = false;
@@ -45,6 +63,8 @@ export class Person {
     if (k === this.dressed) return;
     this.undress(town); this.dressed = k; this.body = town.addBody(look); this.turned = false;
   }
+  /** Falls as the very body that was standing there, whatever it was doing. */
+  bequeath(to: Person): void { to.body = this.body; to.dressed = this.dressed; to.turned = this.turned; this.body = null; this.dressed = ''; }
   undress(town: LiveTown): void { if (this.body) town.removeBody(this.body); this.body = null; this.dressed = ''; }
   get z(): number { return this.level * STOREY + this.rise; }
   get top(): number { return this.z + (this.body?.height ?? 1.5); }
@@ -54,24 +74,66 @@ export class Person {
     const ghost = this.seen === 'ghost', dark = this.seen === 'silhouette', { own } = this, lift = ghost && !own ? 0.12 + 0.05 * Math.sin(time * 1.9 + this.x) : 0;
     b.x = this.x; b.y = this.y; b.z = this.z + lift; b.look = ghost ? 'ghost' : dark ? 'dark' : 'clear'; b.indoors = indoors; b.hidden = hidden;
     // People turn round; they do not snap from one of eight directions to the next.
-    const to = this.aim === undefined ? this.yaw : yawOf(Math.cos(this.aim), Math.sin(this.aim));
+    const armed = this.aim !== undefined && !ghost && this.anim !== 'death' && this.anim !== 'vault';
+    if (armed) { this.pointing = yawOf(Math.cos(this.aim!), Math.sin(this.aim!)); this.raisedFor = 320; } else this.raisedFor -= dtMs;
+    // The arms stay up for a moment after the shot.
+    const up = this.raisedFor > 0 && this.anim !== 'death' && this.anim !== 'vault'; this.raise += ((up ? 1 : 0) - this.raise) * (1 - Math.exp(-dtMs / (up ? 70 : 110))); if (this.raise < 0.01) this.raise = 0;
+    this.kick *= Math.exp(-dtMs / 90);
+    const to = up ? this.pointing : this.yaw;
     b.yaw = this.turned ? wrap(b.yaw + wrap(to - b.yaw) * (1 - Math.exp(-dtMs / 70))) : to; this.turned = true;
     b.own = own; if (own) b.yaw = own.yaw;
-    b.alpha = this.alpha * (1 - this.tuck) * (this.shield && !ghost ? 0.55 + 0.3 * Math.sin(time * 14) : 1);
+    this.born = Math.min(1, this.born + dtMs / REBIRTH_MS);
+    b.alpha = this.alpha * this.born * (1 - this.tuck) * (this.shield && !ghost ? 0.55 + 0.3 * Math.sin(time * 14) : 1);
     const rate = this.anim === 'walk' ? Math.max(0.5, Math.min(1.6, this.speed / WALK_CLIP)) : this.anim === 'carry' ? (this.speed > 0.4 ? this.speed / CARRY_CLIP : 0) : 1;
-    b.play(this.anim, own?.backwards && this.anim !== 'idle' ? -rate : rate);
+    // Walking one way and aiming another: the legs go where the feet do, backwards if need be.
+    let twist = up && !own && this.anim === 'walk' ? wrap(this.yaw - b.yaw) : 0; const backwards = own ? own.backwards : Math.abs(twist) > 1.75;
+    if (!own && backwards) twist = wrap(twist - Math.PI);
+    this.legs += (Math.max(-1.1, Math.min(1.1, twist)) - this.legs) * (1 - Math.exp(-dtMs / 90)); if (Math.abs(this.legs) < 0.01) this.legs = 0; b.legs = this.legs;
+    b.play(this.anim, backwards && this.anim !== 'idle' ? -rate : rate);
+    b.arms = own ? null : this.handle(town, b, dark || ghost);
     if (b.alpha < 0.05 || hidden) return;
-    if (!this.rest) town.sprites.add('dot', this.x, this.y, this.z + 0.02, 0.62, 0x140c0a, 0.85 * b.alpha * (ghost ? 0.25 : 1), { flat: true });
+    if (!this.rest && !this.vault && this.anim !== 'death') town.sprites.add('dot', this.x, this.y, this.z + 0.02, 0.62 * PERSON, 0x140c0a, 0.85 * b.alpha * (ghost ? 0.25 : 1), { flat: true });
     const mark = this.targetable ? 0xff6a4a : this.hovered ? 0xffe9b0 : this.ally ? 0xd8483c : 0;
     if (mark) town.sprites.add('ring', this.x, this.y, this.z + 0.03, this.targetable || this.hovered ? 0.6 : 0.45, mark, 0.9 * this.alpha, { flat: true, glow: true });
     if (own) return;
     if (this.carrying && !dark) {
-      const k: LiveItem = HELD[this.carrying] ?? 'sack', big = k === 'bundle', s = Math.sin(b.yaw), c = Math.cos(b.yaw);
-      town.item(k, this.x + s * (big ? 0.05 : 0.34), this.y + c * (big ? 0.05 : 0.34), b.z + (big ? 1.02 : 0.5), b.yaw, 1);
+      const k: LiveItem = HELD[this.carrying] ?? 'sack', big = k === 'bundle', s = Math.sin(b.yaw) * PERSON, c = Math.cos(b.yaw) * PERSON;
+      town.item(k, this.x + s * (big ? 0.05 : 0.34), this.y + c * (big ? 0.05 : 0.34), b.z + (big ? 1.02 : 0.5) * PERSON, b.yaw, PERSON);
     }
-    if (this.aim !== undefined && !ghost && this.anim !== 'death') { const s = Math.sin(b.yaw), c = Math.cos(b.yaw); town.item('revolver', this.x + s * 0.5 - c * 0.12, this.y + c * 0.5 + s * 0.12, b.z + GUN_Z * 1.65, b.yaw, 1.1); }
+  }
+  /** Both hands on the gun, or one on the window sill. */
+  private handle(town: LiveTown, b: LiveBody, plain: boolean): LiveBody['arms'] {
+    const { left, right } = this.arms, v = this.vault, s = Math.sin(b.yaw), c = Math.cos(b.yaw);
+    left.weight = right.weight = 0;
+    if (v) {
+      const k = this.vaulted, w = Math.max(0, Math.min(1, (k - VAULT.GRAB) / 0.12, (VAULT.FREE - k) / 0.1));
+      if (w === 0) return null;
+      [right.x, right.z, right.y] = sillGrip(v); right.weight = w; right.fist = 0.2;
+      return this.arms;
+    }
+    if (this.raise === 0) return null;
+    const r = this.raise, gx = this.x + s * (AIM_AHEAD - 0.07 * this.kick) - c * 0.05, gy = this.y + c * (AIM_AHEAD - 0.07 * this.kick) + s * 0.05, gz = b.z + AIM_Z + 0.05 * this.kick - 0.12 * (1 - r);
+    // As far from the gun as in first person, where one can see it from close by.
+    const put = (h: Reach, side: number, up: number, ahead: number): void => { const k = GUN_SIZE / 1.3; h.x = gx + (c * side + s * ahead) * k; h.y = gy + (-s * side + c * ahead) * k; h.z = gz + up * k; h.weight = r; h.fist = 0.9; };
+    put(right, -0.05, -0.05, -0.125); put(left, 0.055, -0.085, -0.13);
+    if (r > 0.35 && b.alpha > 0.05 && !b.hidden && !plain) town.item('revolver', gx, gy, gz, b.yaw, GUN_SIZE);
+    return this.arms;
+  }
+  /** The last jump taken over from the server. */
+  leapt = -1;
+  /** How far through the window, 0..1. */
+  vaulted = 0;
+  /** Follows the jump while it lasts. True while in it. */
+  leap(now: number): boolean {
+    const v = this.vault; if (!v) return false;
+    if (now >= v.startedAt + VAULT.MS) { this.vault = null; return false; }
+    if (now < v.startedAt) return false;
+    const p = vaultAt(v, now); this.vaulted = p.k; this.x = p.x; this.y = p.y; this.level = p.level; this.rise = p.z - p.level * STOREY; this.yaw = yawOf(v.way.x, v.way.y); this.rest = undefined; this.speed = 0; this.anim = 'vault';
+    return true;
   }
 }
+/** Where the right hand takes the sill: map x, height, map y. */
+export function sillGrip(v: Vault): [number, number, number] { return [v.sill.x - v.way.y * 0.15, v.from.level * STOREY + VAULT.SILL + 0.035, v.sill.y + v.way.x * 0.15]; }
 
 export interface Corpse { view: BodyView; body: Person; stamp: number; fresh: boolean }
 
@@ -107,24 +169,26 @@ export class People {
     for (const v of s.actors) {
       let a = this.remote.get(v.id);
       if (!a) { a = new Person(v.id); a.seen = v.seen; a.ally = this.allies.has(v.id); a.x = v.x; a.y = v.y; this.dress(a); this.remote.set(v.id, a); }
-      a.track.push(s.t, v); a.aim = v.aim; a.shield = v.shield === true;
+      a.track.push(s.t, v); a.aim = v.aim; a.shield = v.shield === true; if (v.vault && a.leapt !== v.vault.startedAt) { a.vault = v.vault; a.leapt = v.vault.startedAt; } else if (v.anim === 'death') a.vault = null;
     }
     for (const a of this.remote.values()) if (a.track.lastT < s.t) a.track.absent(s.t);
     for (const v of s.bodies) {
       let c = this.corpses.get(v.id);
       if (!c) {
-        const who = v.playerId ? this.remote.get(v.playerId) : undefined, fresh = who !== undefined && who.alpha > 0.4 && Math.hypot(who.x - v.x, who.y - v.y) < 1.5;
+        const who = v.playerId === this.local.id ? this.local : v.playerId ? this.remote.get(v.playerId) : undefined, fresh = who !== undefined && who.alpha > 0.4 && Math.hypot(who.x - v.x, who.y - v.y) < 1.5;
         let h = 0; for (const ch of v.id) h = (h * 31 + ch.charCodeAt(0)) | 0;
         c = { view: v, body: new Person(v.id), stamp: 0, fresh }; c.body.yaw = fresh ? who.yaw : (Math.abs(h) % 8) * 0.785; c.body.anim = 'death'; this.corpses.set(v.id, c);
+        if (fresh && who.body) { who.bequeath(c.body); c.body.alpha = 1; this.dress(who); }
       }
       c.view = v; c.stamp = this.stamp; this.shroud(c);
     }
     if (s.footprints) { this.prints = s.footprints; this.printsAt = s.t; }
   }
 
-  update(dtMs: number, now: number, clock: ServerClock, time: number, indoors: (a: Person) => boolean, sees: (a: Person) => boolean, onStep: (a: Person) => void, hideLocal: boolean, eye: readonly number[] | null): void {
-    // Whoever stands between the camera and the player would fill the screen with a hat.
-    const inTheWay = (a: Person): boolean => eye !== null && Math.hypot(a.x - eye[0]!, a.y - eye[2]!) < 1.1 && Math.abs(a.level * STOREY + 0.9 - eye[1]!) < 1.6;
+  update(dtMs: number, now: number, clock: ServerClock, time: number, indoors: (a: Person) => boolean, sees: (a: Person) => boolean, onStep: (a: Person) => void, hideLocal: boolean, eye: readonly number[] | null, own: boolean, onRise: (a: Person) => void): void {
+    // Nobody ever vanishes for being close. Only whoever has the lens inside them is seen through: people walk through each other.
+    const least = own ? 0.12 : 0.35, inner = own ? 0.26 : 0.4, ring = own ? 0.14 : 0.35;
+    const clear = (a: Person): number => (eye === null || Math.abs(a.z + 0.55 - eye[1]!) > 0.9 ? 1 : least + (1 - least) * Math.max(0, Math.min(1, (Math.hypot(a.x - eye[0]!, a.y - eye[2]!) - inner) / ring)));
     const t = clock.renderTime(now), fade = dtMs / FADE_MS, { town } = this;
     for (const [id, a] of this.remote) {
       const p = a.track.sample(t, a.pose);
@@ -137,8 +201,12 @@ export class People {
         if (a.seen !== p.seen) { a.seen = p.seen; this.dress(a); }
       }
       a.tuck += ((a.rest === 'hide' ? 0.6 : 0) - a.tuck) * Math.min(1, dtMs / 90);
-      a.anim = a.aim !== undefined && p.anim === 'idle' ? 'vote' : p.anim;
-      this.put(a, dtMs, time, indoors, onStep, inTheWay(a));
+      if (!a.leap(t)) {
+        // Up again, somewhere else.
+        if (a.anim === 'death' && p.anim !== 'death' && p.present && a.seen === 'clear') { a.born = 0; onRise(a); }
+        a.anim = p.anim === 'vault' ? 'idle' : p.anim;
+      }
+      const full = a.alpha; a.alpha *= clear(a); this.put(a, dtMs, time, indoors, onStep, false); a.alpha = full;
     }
     this.put(this.local, dtMs, time, indoors, onStep, hideLocal);
     for (const a of this.prisoners.values()) { a.alpha = Math.max(0, Math.min(1, a.alpha + (sees(a) ? fade : -fade))); a.place(town, dtMs, time, true, false); }

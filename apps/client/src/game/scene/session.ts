@@ -1,7 +1,7 @@
-import { bulletReach, walk, type World } from '@deadwood/game-core';
+import { besideTheGun, bulletReach, walk, type World } from '@deadwood/game-core';
 import type { GameStart, PhaseInfo, PublicPlayer, SelfState, ShootoutState, Snapshot, TrialState, WorldCue } from '@deadwood/protocol';
 import {
-  facingFromVector, FLOORS, GUN, SHERIFFS, SIM, spreadAt, STOREY, TERRAINS, vectorFromFacing, worldToScreen, type Facing, type Interactable, type Level, type WorldPos,
+  facingFromVector, FLOORS, GUN, SHERIFFS, SIM, funnelAt, STOREY, TERRAINS, vectorFromFacing, worldToScreen, type Facing, type Interactable, type Level, type WorldPos,
 } from '@deadwood/shared';
 import type { AudioDirector, GameViewHooks, SfxId } from '../../contracts';
 import { QUALITY, type Stage } from '../gfx/stage';
@@ -11,6 +11,8 @@ import { ServerClock } from '../sim/interpolation';
 import { aim, Guide, Route, type GuideStep } from '../sim/guide';
 import { Predictor, type Steering } from '../sim/predictor';
 import { Geometry, type SightField } from '../sim/sight-field';
+import { HitMarker } from '../sim/hit-marker';
+import { Passage } from '../sim/passage';
 import { Seats, Stance } from '../sim/stance';
 import { Actors, sortByDepth, type Actor } from './actors';
 import { GUN_Z } from './looks';
@@ -97,6 +99,9 @@ export class Session {
   private aimSentAt = 0;
   private aimAngle = 0;
   private lawful = false;
+  private readonly hits: HitMarker;
+  private readonly passage = new Passage();
+  private hop: ReturnType<Passage['at']> = null;
   private readonly cone: { x: number; y: number }[] = [];
 
   private readonly pos: WorldPos = { x: 0, y: 0, level: 0 };
@@ -167,6 +172,7 @@ export class Session {
       shell: this.loaded.town.shellAlpha, lit: this.troubles.lampLit, x: 0, y: 0, viewer: () => this.lantern(),
     };
     this.labels = new Labels(stage.game);
+    this.hits = new HitMarker(stage.game.canvas.parentElement ?? document.body);
     this.ambience = new Ambience(map, world, this.fx);
     this.camera = new CameraRig(stage.view, map.width, map.height);
     this.camera.fixed = start.settings.camera.zoom;
@@ -362,7 +368,7 @@ export class Session {
     const { pen, view: v } = this.stage;
     const z = this.pos.level * STOREY + GUN_Z;
     const now = this.serverNow();
-    const half = spreadAt(now - this.aimFrom);
+    const half = funnelAt(now - this.aimFrom);
     const ready = now >= Math.max(this.gun?.nextShotAt ?? 0, this.gun?.reloadUntil ?? 0);
     const rays = 18;
     const at = (x: number, y: number, out: { x: number; y: number }): void => {
@@ -370,14 +376,17 @@ export class Session {
       out.x = v.toDeviceX(p.sx);
       out.y = v.toDeviceY(p.sy);
     };
-    for (let i = 0; i <= rays + 1; i++) this.cone[i] ??= { x: 0, y: 0 };
-    at(this.pos.x, this.pos.y, this.cone[0]!);
+    for (let i = 0; i < (rays + 1) * 2; i++) this.cone[i] ??= { x: 0, y: 0 };
+    // The very paths the server may give the bullet: across the gun first, then along each of them to the wall it meets.
     for (let i = 0; i <= rays; i++) {
-      const a = this.aimAngle + half * ((i / rays) * 2 - 1);
-      const d = bulletReach(this.loaded.world, this.doorOpen, this.pos, a, 6);
-      at(this.pos.x + Math.cos(a) * d, this.pos.y + Math.sin(a) * d, this.cone[i + 1]!);
+      const off = (i / rays) * 2 - 1;
+      const a = this.aimAngle + off * GUN.DRIFT;
+      const from = besideTheGun(this.loaded.world, this.doorOpen, this.pos, this.aimAngle, off * half);
+      const d = bulletReach(this.loaded.world, this.doorOpen, from, a, 6);
+      at(from.x, from.y, this.cone[i]!);
+      at(from.x + Math.cos(a) * d, from.y + Math.sin(a) * d, this.cone[rays * 2 + 1 - i]!);
     }
-    const steady = 1 - (half - GUN.SPREAD_MIN) / (GUN.SPREAD_MAX - GUN.SPREAD_MIN);
+    const steady = 1 - (half - GUN.NARROW) / (GUN.WIDE - GUN.NARROW);
     const tint = !ready ? 0xb0a596 : steady > 0.97 ? 0xff6a4a : 0xffd77a;
     pen.fillStyle(tint, ready ? 0.3 + 0.12 * steady : 0.2);
     pen.fillPoints(this.cone, true);
@@ -395,6 +404,12 @@ export class Session {
     if (c.kind === 'train') this.trainUntil = performance.now() + 14_000;
     const actor = c.actorId ? this.actors.find(c.actorId) : null;
     this.cues.play(c, actor, this.pos, this.stage.view);
+    if (c.kind === 'gunshot' && c.hit && c.to && c.actorId === this.actors.local.id) {
+      const v = this.stage.view;
+      const p = worldToScreen(c.to.x, c.to.y, c.level * STOREY + GUN_Z);
+      this.hits.show(`${v.toDeviceX(p.sx) / v.dpr}px`, `${v.toDeviceY(p.sy) / v.dpr}px`);
+      this.audio.play('hit_marker');
+    }
   }
 
   applySnapshot(s: Snapshot): void {
@@ -411,8 +426,11 @@ export class Session {
       this.sight = s.sight;
     }
     if (!this.predictor.reconcile(s)) return;
+    if (this.serverAnim === 'death' && you.anim !== 'death' && !this.isGhost) this.actors.local.born = 0;
     this.serverFacing = you.facing;
     this.serverAnim = you.anim;
+    if (you.anim === 'death') this.passage.stop();
+    else this.passage.tell(you.vault, this.serverNow());
     this.rest = you.rest;
     this.carrying = you.carrying;
     const traps = s.traps ?? [];
@@ -593,8 +611,15 @@ export class Session {
     const lastY = this.pos.y;
     const lastLevel = this.pos.level;
     predictor.render(this.pos);
+    this.hop = this.passage.at(this.serverNow());
+    if (this.hop) {
+      this.pos.x = this.hop.x;
+      this.pos.y = this.hop.y;
+      this.pos.level = this.hop.level;
+      this.visionDirty = true;
+    }
     const leap = Math.hypot(this.pos.x - lastX, this.pos.y - lastY);
-    const climbed = this.placed && lastLevel !== this.pos.level && leap < 6;
+    const climbed = !this.hop && this.placed && lastLevel !== this.pos.level && leap < 6;
     if (climbed) this.stance.climb(lastX + this.stance.x - this.pos.x, lastY + this.stance.y - this.pos.y, lastLevel, this.pos.level);
     if (predictor.snapped || climbed) {
       if (leap > 3 && !climbed) this.camera.jump();
@@ -608,7 +633,7 @@ export class Session {
     mood.update(dt, this.phase, this.serverNow());
     this.sight += (this.wantedSight - this.sight) * (1 - Math.exp(-dt / 500));
 
-    const feet = worldToScreen(local.x, local.y, this.pos.level * STOREY + this.stance.rise);
+    const feet = worldToScreen(local.x, local.y, this.hop ? this.hop.z : this.pos.level * STOREY + this.stance.rise);
     const speed = predictor.moving ? local.speed : 0;
     const dir = vectorFromFacing(local.facing);
     this.camera.update(dt, feet.sx, feet.sy, (dir.dx - dir.dy) * 64 * speed, (dir.dx + dir.dy) * 32 * speed, this.trialFocus(), this.time);
@@ -669,6 +694,11 @@ export class Session {
     a.tuck = this.stance.tuck;
     a.rest = p.moving ? undefined : this.rest?.kind;
     a.level = this.pos.level;
+    a.vault = this.hop?.vault ?? null;
+    if (a.leap(this.serverNow(), dt)) {
+      this.stoppedFor = 0;
+      return;
+    }
     if (this.stance.riding) {
       a.speed = SIM.WALK_SPEED;
       if (p.moving) a.facing = facingFromVector(this.lastSteer.dx, this.lastSteer.dy);
@@ -690,7 +720,7 @@ export class Session {
     const server = this.serverAnim;
     const carrying = server === 'carry';
     a.carrying = this.carrying;
-    const still = this.aimFrom !== null ? 'vote' : server === 'walk' ? 'idle' : server;
+    const still = this.aimFrom !== null ? 'vote' : server === 'walk' || server === 'vault' ? 'idle' : server;
     a.play(walking ? (carrying ? 'carry' : 'walk') : still, dt);
   }
   private get lastSteer(): Steering {
@@ -1176,6 +1206,7 @@ export class Session {
   destroy(): void {
     if (this.guiding) this.hooks.onGuide(null);
     this.interaction.dispose();
+    this.hits.destroy();
     this.labels.destroy();
     this.lamps.destroy();
     for (const m of [this.visionMesh, this.lanternMesh, this.peopleMesh, this.roomMesh]) this.stage.lights.deleteMesh(m);

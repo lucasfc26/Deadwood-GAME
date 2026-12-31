@@ -63,14 +63,14 @@ export class CueEffects {
         this.camera.shake(0.25 + 0.5 * near);
         this.ripple(p.sx, p.sy, view, 0xffd9a0, 1);
         if (!seen) return;
-        this.flashes.push({ x: p.sx, y: p.sy - 60, life: 1, size: 420 });
-        this.fx.spawn({ frame: 'flash', layer: 'glow', x: p.sx, y: p.sy - 60, life: 0.13, size: 120, grow: 1.5, alpha: 1, tint: 0xffd08a, rotation: rand(0, 6), fadeIn: 0 });
-        this.puffs(p.sx, p.sy - 60, depth, 7, 0xd8d0c8, 34, 0.5);
+        this.flashes.push({ x: p.sx, y: p.sy - 48, life: 1, size: 420 });
+        this.fx.spawn({ frame: 'flash', layer: 'glow', x: p.sx, y: p.sy - 48, life: 0.13, size: 120, grow: 1.5, alpha: 1, tint: 0xffd08a, rotation: rand(0, 6), fadeIn: 0 });
+        this.puffs(p.sx, p.sy - 48, depth, 7, 0xd8d0c8, 34, 0.5);
         if (c.to) {
           const e = worldToScreen(c.to.x, c.to.y, c.level * STOREY);
-          this.tracers.push({ x0: p.sx, y0: p.sy - 50, x1: e.sx, y1: e.sy - 50, life: 1 });
-          this.puffs(e.sx, e.sy - 50, c.to.x + c.to.y, c.hit ? 9 : 4, c.hit ? 0xffd9a0 : 0xd9b48a, c.hit ? 34 : 20, 0.45);
-          if (c.hit) this.fx.spawn({ frame: 'flash', layer: 'glow', x: e.sx, y: e.sy - 50, life: 0.2, size: 80, grow: 1.6, alpha: 1, tint: 0xff8a5a, rotation: rand(0, 6), fadeIn: 0 });
+          this.tracers.push({ x0: p.sx, y0: p.sy - 40, x1: e.sx, y1: e.sy - 40, life: 1 });
+          this.puffs(e.sx, e.sy - 40, c.to.x + c.to.y, c.hit ? 9 : 4, c.hit ? 0xffd9a0 : 0xd9b48a, c.hit ? 34 : 20, 0.45);
+          if (c.hit) this.fx.spawn({ frame: 'flash', layer: 'glow', x: e.sx, y: e.sy - 40, life: 0.2, size: 80, grow: 1.6, alpha: 1, tint: 0xff8a5a, rotation: rand(0, 6), fadeIn: 0 });
         }
         break;
       case 'struggle':

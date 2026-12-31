@@ -1,5 +1,6 @@
 import { t } from '../../i18n';
 import type { LiveTown } from '../../contracts';
+import { HitMarker } from '../sim/hit-marker';
 import type { Person } from './people';
 
 const css = (el: HTMLElement | SVGElement, s: Partial<CSSStyleDeclaration>): void => { Object.assign(el.style, s); };
@@ -15,6 +16,7 @@ export class Overlay {
   private readonly funnel = document.createElement('div');
   private readonly ring = document.createElement('div');
   private readonly hint = document.createElement('p');
+  private readonly hits: HitMarker;
   private stamp = 0;
   private readonly at = { x: 0, y: 0 };
   constructor(parent: HTMLElement) {
@@ -28,7 +30,7 @@ export class Overlay {
     this.cross.append(this.ring);
     css(this.hint, { position: 'absolute', left: '50%', top: '77%', transform: 'translateX(-50%)', margin: '0', padding: '.4rem .9rem', borderRadius: '.5rem', background: 'rgba(30,20,16,.82)', color: '#fff3dc', font: '600 .9rem "Deadwood Text", Bitter, Georgia, serif', whiteSpace: 'nowrap', maxWidth: '92%' });
     this.hint.hidden = true;
-    this.root.append(this.cross, this.hint); parent.append(this.root);
+    this.root.append(this.cross, this.hint); parent.append(this.root); this.hits = new HitMarker(this.root);
   }
   /** `spread`: half opening of the gun in pixels, or null when no gun is raised. */
   crosshair(spread: number | null, color: string, shown: boolean): void {
@@ -39,6 +41,8 @@ export class Overlay {
   }
   /** Ring of an action under way, 0..1. */
   progress(k: number | null): void { this.ring.style.display = k === null ? 'none' : 'block'; if (k !== null) this.ring.style.background = `radial-gradient(circle closest-side,transparent 72%,#000 74%,transparent 76%),conic-gradient(#ffcf6b ${k * 360}deg,rgba(30,20,16,.6) 0)`; if (k !== null) this.ring.style.webkitMask = this.ring.style.mask = 'radial-gradient(circle closest-side,transparent 68%,#000 70%)'; }
+  /** The shot found somebody. */
+  hit(): void { this.hits.show('50%', '50%'); }
   tell(key: string | null): void { const s = key ? t(key) : ''; if (this.hint.textContent !== s) this.hint.textContent = s; this.hint.hidden = key === null; }
 
   private plate(id: string): Plate {
@@ -55,11 +59,11 @@ export class Overlay {
     const p = this.plate(id); p.bubble?.remove(); const b = (p.bubble = document.createElement('q')); b.textContent = text;
     css(b, { quotes: 'none', maxWidth: '15rem', padding: '.35rem .7rem', borderRadius: '.6rem', background: '#f3e6c9', color: '#3a261b', border: '2px solid #7b5636', font: '500 14px "Deadwood Text", Bitter, Georgia, serif', overflowWrap: 'anywhere', order: '1' }); p.root.append(b); p.until = performance.now() + life * 1000;
   }
-  update(town: LiveTown, people: Iterable<Person>, me: Person, eye: readonly [number, number, number], width: number): void {
+  update(town: LiveTown, people: Iterable<Person>, me: Person, eye: readonly [number, number, number], inSight: (a: Person) => boolean): void {
     const now = performance.now(), stamp = ++this.stamp;
     const show = (a: Person, own: boolean): void => {
       const speaks = this.plates.get(a.id)?.bubble != null; if ((own && !speaks) || a.seen === 'silhouette' || !a.player) return;
-      const d = Math.hypot(a.x - eye[0], a.y - eye[2]); if ((d > 24 && !speaks) || !town.project(a.x, a.y, a.top + 0.12, this.at)) return;
+      const d = Math.hypot(a.x - eye[0], a.y - eye[2]); if ((d > 24 && !speaks) || (!own && !speaks && !inSight(a)) || !town.project(a.x, a.y, a.top + 0.12, this.at)) return;
       const p = this.plate(a.id), k = `${a.player.name}|${a.player.color}|${a.ally}|${a.seen}|${a.player.connected}`; p.stamp = stamp;
       if (k !== p.key) { p.key = k; p.name.textContent = `${a.ally ? '★ ' : ''}${a.player.name}`; css(p.name, { color: a.ally ? '#ffb7a6' : a.seen === 'ghost' ? '#cfe6ff' : a.player.connected ? '#fff3dc' : '#a99f92', borderBottom: `2px solid ${a.player.color}` }); }
       if (p.bubble && now > p.until) { p.bubble.remove(); p.bubble = null; }
@@ -67,7 +71,7 @@ export class Overlay {
       p.root.style.transform = `translate(${this.at.x.toFixed(1)}px,${this.at.y.toFixed(1)}px) translate(-50%,-100%) scale(${Math.max(0.75, Math.min(1.15, 7 / Math.max(3, d) + 0.35)).toFixed(3)})`; p.root.style.zIndex = String(Math.round(1000 - d * 10));
     };
     for (const a of people) show(a, false);
-    show(me, true); void width;
+    show(me, true);
     for (const [id, p] of this.plates) if (p.stamp !== stamp) { p.root.hidden = true; if (now > p.until + 5000) { p.root.remove(); this.plates.delete(id); } }
   }
   destroy(): void { this.root.remove(); }

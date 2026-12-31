@@ -1,11 +1,12 @@
 import { COSMETICS_BY_ID, REWARD_IDS, REWARD_RULES, type RewardId } from '@deadwood/game-data';
 import type { Ack, AimInput, GameResult, GameStart, MoveInput, PhaseInfo, Snapshot } from '@deadwood/protocol';
 import {
-  ANIMS, BANDITS, GUN, Rng, SHERIFFS, SIM, facingFromVector, isShootout, teamsOf, type FactionId, type Msg, type Phase, type PlayerId, type WorldPos,
+  ANIMS, BANDITS, GUN, Rng, SHERIFFS, SIM, facingFromVector, isShootout, teamsOf, vaultAt, type FactionId, type Msg, type Phase, type PlayerId, type WorldPos,
 } from '@deadwood/shared';
 import type { AuditEntry, MatchCommand, MatchEngine, MatchOptions, Outbound, World } from '../contracts.js';
 import { RuleError, fail } from '../match/errors.js';
 import { withinReach } from '../match/interact.js';
+import { glancesFor } from '../world/glances.js';
 import { walk } from '../world/stairs.js';
 import { ANTICS, stepRest } from './antics.js';
 import { aimGun, reload, stepReload } from './guns.js';
@@ -144,7 +145,7 @@ function run(m: Shootout, p: Shooter, cmd: MatchCommand): void {
 function touch(m: Shootout, p: Shooter, id: string): void {
   if (m.phase !== 'DAY') return fail('error.not_now');
   if (!fit(p)) return fail('error.dead');
-  if (p.untying) return fail('error.busy');
+  if (p.untying || p.vault) return fail('error.busy');
   const hostage = m.hostages.find((h) => h.id === id);
   if (hostage) return touchHostage(m, p, hostage);
   const item = m.map.interactables.find((i) => i.id === id);
@@ -253,6 +254,13 @@ function setPhase(m: Shootout, phase: Phase, ms: number): void {
 
 function move(m: Shootout, p: Shooter): void {
   p.moving = false;
+  if (p.vault) {
+    const { k, x, y, level } = vaultAt(p.vault, m.now);
+    p.pos = { x, y, level };
+    p.facing = facingFromVector(p.vault.way.x, p.vault.way.y);
+    if (k >= 1) p.vault = null;
+    return;
+  }
   const { dx, dy } = p.input;
   const len = Math.hypot(dx, dy);
   if (len < 0.05 || p.left || isFrozen(m, p)) return;
@@ -290,6 +298,7 @@ function dismiss(m: Shootout, p: Shooter): void {
   p.aimingSince = null;
   p.untying = null;
   p.rest = null;
+  p.vault = null;
   p.selfDirty = true;
   m.scoreDirty = true;
   send(m, everyone(m), 'game:players', publicPlayers(m));
@@ -386,6 +395,7 @@ function create(opts: MatchOptions, world: World): Shootout {
   if (!isShootout(settings.mode)) throw new Error(`${settings.mode} is not a shootout`);
   const root = new Rng(opts.secretSeed);
   const openDoors = new Set<string>();
+  const isOpen = (id: string): boolean => openDoors.has(id);
   const teams = teamsOf(settings.mode, settings.shootout);
   const sides = seatTeams(opts.players, teams, root.fork('teams'));
   const haven = settings.mode === 'rescue' ? findHaven(world) : null;
@@ -397,7 +407,7 @@ function create(opts: MatchOptions, world: World): Shootout {
       id: s.id, name: s.name, appearance: s.appearance, seat, team, color: SEAT_COLORS[(settings.mode === 'rescue' ? 1 - team : team) % SEAT_COLORS.length]!,
       pos: { ...world.map.plaza, level: 0 }, facing: 0, input: { seq: -1, dx: 0, dy: 0 }, moving: false, past: [], aimingSince: null, angle: 0,
       ammo: settings.shootout.magazine, nextShotAt: 0, reloadUntil: 0, shieldUntil: 0, downUntil: 0, lives: settings.shootout.lives, kills: 0, falls: 0, rescues: 0,
-      out: false, left: false, connected: true, disconnectedAt: null, gesture: null, rest: null, restSince: -1e9, untying: null, nonces: new Map(),
+      out: false, left: false, connected: true, disconnectedAt: null, gesture: null, rest: null, restSince: -1e9, vault: null, untying: null, nonces: new Map(),
       bucket: { tokens: RATE.burst, at: opts.now }, chatBucket: { tokens: CHAT_RATE.burst, at: opts.now }, selfDirty: false,
     };
   });
@@ -407,7 +417,7 @@ function create(opts: MatchOptions, world: World): Shootout {
     now: opts.now, start: opts.now, tickNo: 0, phase: 'PREPARATION', phaseStartedAt: opts.now, phaseEndsAt: opts.now + COUNTDOWN_MS,
     weather: root.fork('weather').pick(['clear', 'clear', 'windy', 'dusty'] as const),
     players, byId: new Map(players.map((p) => [p.id, p])), hostages, haven, grounds: findGrounds(world, root.fork('grounds')),
-    openDoors, doorOpen: (id) => openDoors.has(id), bodies: [], out: [], audit: [], chatLog: [], timeline: [],
+    openDoors, doorOpen: isOpen, glances: glancesFor(settings.camera.view, world, isOpen), bodies: [], out: [], audit: [], chatLog: [], timeline: [],
     tracks: new Map(players.map((p) => [p.id, []])), nextSampleAt: opts.now, ids: 0, bellReadyAt: 0, scoreDirty: false, finished: false, result: null,
   };
 }
